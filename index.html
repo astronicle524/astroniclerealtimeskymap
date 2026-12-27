@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#190d0e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=19">
 </head><body>
 <header><h1>천록 성도</h1></header>
 <main>
   <section id="chart" aria-label="성도">
     <div id="view">
-      <div id="top"><button type="button" id="gps"><small id="capl">위치</small><b id="capp"></b></button><button type="button" id="now"><small id="capn">현재 시간</small><b id="capt"></b></button></div>
+      <div id="top"><button type="button" id="gps"><small id="capl">위치</small><b id="capp"></b></button><button type="button" id="now"><small id="capn">현재 시간</small><b id="capt"></b></button><button type="button" id="compass"><span>휴대폰 나침반</span><small id="cmpl">눌러서 방향 맞추기</small><b id="cmpv"></b></button></div>
       <p id="fcline"></p>
       <div id="stage"><canvas id="cv" tabindex="0" role="img" aria-label="성도"></canvas></div>
       <div id="zoombox" hidden><div id="levels" role="group" aria-label="확대 단계"></div>
@@ -20,11 +20,13 @@
     </div>
     <div class="row" id="times" role="group" aria-label="시각"></div>
     <div id="note"><p id="status"></p><ul id="legend"></ul></div>
+    <section id="hide"><h2>시야가 가려지는 범위</h2><p class="note">건물이나 산의 윗선을 따라 그으면 그 아래 별을 뺍니다.</p><canvas id="hz" role="img" aria-label="방위별로 가려진 높이"></canvas><button type="button" id="nomask" hidden>모두 지우기</button>
+      <form id="save1"><label>지금 위치와 가려진 범위를 저장할 이름<input id="spotname" maxlength="16" autocomplete="off" placeholder="예: 집 옥상"></label><button>저장</button></form><p class="note" id="spotmsg" role="status"></p><ul id="spots"></ul></section>
     <div id="modes" role="group" aria-label="보기 방식"><button type="button" id="mmap">천록 성도</button><button type="button" id="full">전체 화면</button><button type="button" id="mpaper">인쇄 형태</button></div>
   </section>
   <aside>
     <section><h2>방향</h2><div id="dirs" role="group" aria-label="방위"></div>
-      <div class="two" id="azrow"><label>방위각 0~360° (정북 0°)<input id="az" type="number" inputmode="numeric" min="0" max="360"></label><button type="button" id="compass">휴대폰 나침반</button></div>
+      <label id="azrow">방위각 0~360° (정북 0°)<input id="az" type="number" inputmode="numeric" min="0" max="360"></label>
       <label class="chk"><input type="checkbox" id="mag"><span id="magtxt">나침반 값(자북)으로 입력</span></label></section>
     <section><h2>시간 수정</h2><div class="two"><label>날짜<input id="date" type="date"></label><label>시각<input id="time" type="time"></label>
       <button type="button" id="prevh">1시간 전</button><button type="button" id="nexth">1시간 뒤</button></div>
@@ -32,7 +34,6 @@
     <section id="where"><h2>지역 입력</h2><label>장소<select id="preset"></select></label><div class="two gap"><label>위도<input id="lat" autocomplete="off"></label><label>경도<input id="lon" autocomplete="off"></label></div></section>
     <section id="listbox"><h2 id="listtitle"></h2><ul id="list"></ul></section>
     <details id="setbox"><summary>인쇄와 설정</summary><div id="sets">
-    <section><h2>가려진 지평선</h2><p class="note">건물이나 산의 윗선을 따라 그으면 그 아래 별을 뺍니다.</p><canvas id="hz" role="img" aria-label="방위별로 가려진 높이"></canvas><button type="button" id="nomask" hidden>모두 지우기</button></section>
     <section><h2>시간 흐름</h2><div class="two"><label>간격<select id="step"><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option></select></label><label>마지막 시각<select id="count"></select></label></div></section>
     <section><h2>뽑을 장</h2><div class="row" id="pages" role="group" aria-label="뽑을 장"></div>
       <label class="gap">별자리 확대 지도 추가<select id="addfig"></select></label><div class="row" id="figs"></div></section>
@@ -55,11 +56,11 @@
 <footer><details><summary>계산 방법과 출처</summary>
 <p>보이는 별은 추정값입니다. 장소별 보틀 등급은 어림값이고, 달빛은 Krisciunas와 Schaefer(1991), 한계등급은 Schaefer(1990) 식으로 계산합니다. 구름, 미세먼지, 그날의 실제 조명은 별 선별에 반영하지 않습니다. 관측 설정에서 작은곰자리로 직접 재면 더 정확합니다.</p>
 <p>방위각은 정북 0°에서 시계 방향입니다. 나침반 보정에는 세계 자기 모델 WMM2025를 씁니다. 대기 굴절과 별의 고유운동은 뺐습니다. </p>
-<p>관측 예보: <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (CC BY 4.0). 구름을 가장 크게 보고 비, 안개, 미세먼지, 달빛, 박명을 더해 이 사이트가 정한 기준으로 매긴 점수입니다. 예보를 받으려고 약 5km 단위로 줄인 좌표를 Open-Meteo에 보냅니다. 그 밖의 입력은 기기 밖으로 보내지 않습니다.</p>
+<p>관측 예보: <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (CC BY 4.0). 구름을 가장 크게 보고 비, 안개, 미세먼지, 달빛, 박명을 더해 이 사이트가 정한 기준으로 매긴 점수입니다. 예보를 받으려고 약 5km 단위로 줄인 좌표를 Open-Meteo에 보냅니다. 그 밖의 입력과 저장한 장소는 이 기기의 브라우저에만 남습니다.</p>
 <p>별, 별자리선, 은하수, 천체 자료: d3-celestial (BSD). 해, 달, 행성: Astronomy Engine (MIT). PDF: jsPDF (MIT). 글꼴: IBM Plex Sans KR과 Noto Sans를 줄인 파일 (OFL). <a href="LICENSES.txt">라이선스 전문</a></p></details></footer>
 <p id="err" role="alert"></p>
 <div id="sheets" aria-hidden="true"></div>
 <script src="astronomy.browser.min.js"></script>
-<script src="sky.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="sky.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body></html>
