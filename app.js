@@ -278,7 +278,7 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
     S.date = today(); S.v = view(S.az)[0]; ui();
     try {
       const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); };
-      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=6'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
+      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=7'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
       Sky.load(a, b, d); ready = true;
       $('addfig').append(new Option('고르기', ''), ...Object.keys(Sky.data.figs).map(id => new Option(Sky.data.ids[id], id)).sort((x, y) => x.text.localeCompare(y.text, 'ko'))); change();
     } catch (e) { console.error(e); $('err').textContent = '별 자료를 읽지 못했습니다. 새로 고쳐 주세요.'; }
