@@ -4,6 +4,7 @@ const Sky = (() => {
   const DIRS = [['T', '시간표', null], ['Z', '전천', null], ['N', '북', 0], ['NE', '북동', 45], ['E', '동', 90], ['SE', '남동', 135], ['S', '남', 180], ['SW', '남서', 225], ['W', '서', 270], ['NW', '북서', 315]];
   const PLANETS = [['Mercury', '수성'], ['Venus', '금성'], ['Mars', '화성'], ['Jupiter', '목성'], ['Saturn', '토성'], ['Uranus', '천왕성'], ['Neptune', '해왕성']];
   const KIND = { oc: '산개성단', gc: '구상성단', gx: '은하', nb: '성운', pn: '행성상성운', as: '성군' };
+  const CORE = { M42: 6, M31: 15, M8: 15, M17: 10 }; // 중심이 특히 밝아 전체 크기로 판단하면 안 되는 천체
   let data = null;
 
   const vec = (ra, dec) => [Math.cos(dec * D) * Math.cos(ra * D), Math.cos(dec * D) * Math.sin(ra * D), Math.sin(dec * D)];
@@ -14,14 +15,66 @@ const Sky = (() => {
   const altaz = v => ({ alt: Math.asin(Math.max(-1, Math.min(1, v[2]))) / D, az: (Math.atan2(-v[1], v[0]) / D + 360) % 360 });
   const rot = (m, v) => [0, 1, 2].map(j => m[0][j] * v[0] + m[1][j] * v[1] + m[2][j] * v[2]);
 
-  function load(stars, sky) {
+  const unit = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+  const unrot = (m, v) => [0, 1, 2].map(j => m[j][0] * v[0] + m[j][1] * v[1] + m[j][2] * v[2]);
+  // 별자리마다 확대 지도의 중심과 크기
+  function figures(sky) {
+    const g = {};
+    for (const [id, ls] of sky.lines) (g[id] ??= []).push(...ls.flat().map(q => vec(q[0], q[1])));
+    return Object.fromEntries(Object.entries(g).map(([id, vs]) => {
+      let c = unit(vs.reduce((a, v) => a.map((x, i) => x + v[i]), [0, 0, 0]));
+      for (let i = 0; i < 60; i++) { const far = vs.reduce((a, v) => dot(v, c) < dot(a, c) ? v : a); c = unit(c.map((x, j) => x + far[j] * .5 / (i + 2))); }
+      const rad = Math.max(...vs.map(v => Math.acos(Math.min(1, dot(v, c))) / D));
+      return [id, { c, fov: Math.min(85, Math.max(14, rad * 2.35)) }];
+    }));
+  }
+  // 6.5~10등급 별. 확대할 때만 읽는다.
+  function loadDeep(buf) {
+    const n = buf.byteLength / 9, ra = new Uint32Array(buf, 0, n), de = new Int32Array(buf, n * 4, n), m = new Uint8Array(buf, n * 8, n), v = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const q = vec(ra[i] / 4294967295 * 360, de[i] / 2147483647 * 90); v[i * 3] = q[0]; v[i * 3 + 1] = q[1]; v[i * 3 + 2] = q[2]; }
+    data.deep = { n, v, m };
+  }
+
+  // ---- 오늘 하늘에서 보이는 한계 ----
+  // 보틀 등급별 대표 밝기(mag/arcsec²)
+  const SQM = [0, 21.9, 21.7, 21.45, 21, 19.8, 18.9, 18.25, 17.7, 17];
+  const nL = q => 34.08 * Math.exp(20.7233 - .92104 * q), toSqm = b => (20.7233 - Math.log(b / 34.08)) / .92104;
+  const toNelm = q => 7.93 - 5 * Math.log10(Math.pow(10, 4.316 - q / 5) + 1), fromNelm = n => 21.58 - 5 * Math.log10(Math.pow(10, 1.586 - n / 5) - 1); // Schaefer 1990
+  const gain = mm => Math.max(0, 5 * Math.log10(mm / 7) - .3), K = .25;
+  function seeing(st, o) {
+    const base = nL(o.nelm ? fromNelm(o.nelm) : SQM[o.bortle]), X = v => 1 / Math.sqrt(1 - .96 * (1 - v[2] * v[2]));
+    const moonUp = !o.nelm && st.moon.v[2] > 0, al = Math.min(180, Math.abs(180 - st.moon.phase));
+    const I = Math.pow(10, -.4 * (3.84 + .026 * al + 4e-9 * Math.pow(al, 4))), Xm = moonUp ? X(st.moon.v) : 0;
+    const tw = o.nelm || st.sunAlt < -18 ? 0 : nL(st.sunAlt > -6 ? 13 - (st.sunAlt + 6) * 1.2 : 13 + (-6 - st.sunAlt) * .75);
+    const sky = v => {
+      let b = base + tw;
+      if (moonUp) { // Krisciunas & Schaefer 1991
+        const c = Math.max(-1, Math.min(1, dot(v, st.moon.v))), rho = Math.max(1, Math.acos(c) / D);
+        const f = Math.pow(10, 5.36) * (1.06 + c * c) + (rho < 10 ? 6.2e7 / (rho * rho) : Math.pow(10, 6.15 - rho / 40));
+        b += f * I * Math.pow(10, -.4 * K * Xm) * (1 - Math.pow(10, -.4 * K * X(v)));
+      }
+      return toSqm(b);
+    };
+    const lim = v => toNelm(sky(v)) - K * (X(v) - 1);
+    // 넓게 퍼진 천체는 하늘이 밝을수록 불리하다(경험식)
+    const need = (m, t, dim, v) => {
+      const q = sky(v), l = toNelm(q) - K * (X(v) - 1) - .5, f = Math.max(0, Math.min(1.2, (22 - q) / 4)), w = 2.5 * Math.log10(Math.max(3, Math.min(60, dim || 3)) / 3);
+      const e = m + f * (t === 'gx' || t === 'nb' ? 1.2 + w : t === 'gc' ? .5 + w * .5 : t === 'pn' ? .5 : 0);
+      return e < l ? '맨눈' : e < l + gain(o.finderMm) ? '파인더' : e < l + gain(o.scopeMm) ? '망원경' : '';
+    };
+    const z = [0, 0, 1];
+    return { lim, need, zenith: lim(z), dark: toNelm(o.nelm ? fromNelm(o.nelm) : SQM[o.bortle]), moon: moonUp };
+  }
+
+  function load(stars, sky, decl) {
     const con = {};
     for (const c of sky.cons) con[c[0]] = c[1] + '자리';
     data = {
       stars: stars.map(s => ({ v: vec(s[0], s[1]), m: s[2], b: /^[α-ω]/.test(s[3] || '') ? s[3][0] : '', n: s[4] || '' })),
-      cons: sky.cons.map(c => ({ v: vec(c[3], c[4]), n: c[1] + '자리', rank: c[5] })),
+      cons: sky.cons.map(c => ({ id: c[0], v: vec(c[3], c[4]), n: c[1] + '자리', rank: c[5] })),
       lines: sky.lines.flatMap(l => l[1].map(p => p.map(q => vec(q[0], q[1])))),
-      dso: sky.dso.map(d => ({ id: d[0], n: d[1], t: d[2], m: d[3], dim: d[4], v: vec(d[5], d[6]), ra: d[5], messier: !!d[7], con: con[A.Constellation(d[5] / 15, d[6]).symbol] || '' })),
+      dso: sky.dso.map(d => ({ id: d[0], n: d[1], t: d[2], m: d[3], dim: d[4], core: CORE[d[0]] || d[4], v: vec(d[5], d[6]), ra: d[5], messier: !!d[7], con: con[A.Constellation(d[5] / 15, d[6]).symbol] || '' })),
+      decl, figs: figures(sky), ids: Object.fromEntries(sky.cons.map(c => [c[0], c[1] + '자리'])), deep: null,
       mw: sky.mw.map(r => r.map(p => p.map(q => vec(q[0], q[1])))), con
     };
   }
@@ -52,15 +105,19 @@ const Sky = (() => {
   }
 
   // 평사도법. 하늘을 올려다본 모양이므로 북쪽을 위로 두면 동쪽이 왼쪽이다.
-  function projector(view) {
-    const all = view[2] === null;
-    const f = all ? [0, 0, 1] : hvec(view[2], 40), u = all ? [1, 0, 0] : hvec(view[2] + 180, 50), r = cross(f, u);
-    const cx = 105, cy = all ? 117 : 128, s = all ? 42.5 : 96.6;
-    const p = v => { const k = 2 / Math.max(1e-3, 1 + dot(f, v)); return [cx + s * k * dot(r, v), cy - s * k * dot(u, v)]; };
-    const box = [10, 28, 200, 206], R = 85;
-    const inside = (x, y, m = 0) => all ? Math.hypot(x - cx, y - cy) < R - m : x > box[0] + m && x < box[2] - m && y > box[1] + m && y < box[3] - m;
-    return { all, p, f, cx, cy, R, box, inside };
+  // geo: { f 바라보는 곳(지평 벡터), u 위쪽, cx, cy, s(mm), box 또는 R, flip }
+  function projector(g) {
+    const { f, cx, cy, s, box, R } = g, u = unit(g.u.map((x, i) => x - f[i] * dot(g.u, f))), r = cross(f, u), fx = g.flip === 'h' || g.flip === 'hv' ? -1 : 1, fy = g.flip === 'hv' ? -1 : 1;
+    const p = v => { const k = 2 / Math.max(1e-3, 1 + dot(f, v)); return [cx + fx * s * k * dot(r, v), cy - fy * s * k * dot(u, v)]; };
+    const inv = (x, y) => { const X = fx * (x - cx) / s, Y = -fy * (y - cy) / s, q = X * X + Y * Y, d = 4 + q; return unit([0, 1, 2].map(i => (4 - q) / d * f[i] + 4 * X / d * r[i] + 4 * Y / d * u[i])); };
+    const inside = (x, y, m = 0) => R ? Math.hypot(x - cx, y - cy) < R - m : x > box[0] + m && x < box[2] - m && y > box[1] + m && y < box[3] - m;
+    return { ...g, all: !!R, p, inv, inside, fx, fy, deg: s * D };
   }
+  const PAPER = [10, 28, 200, 206];
+  const paperGeo = view => view[2] === null ? { f: [0, 0, 1], u: [1, 0, 0], cx: 105, cy: 117, s: 42.5, R: 85, fov: 180 }
+    : { f: hvec(view[2], 40), u: [0, 0, 1], cx: 105, cy: 128, s: 96.6, box: PAPER, fov: 95, az: view[2] };
+  const fovScale = (w, fov) => w / (4 * Math.tan(fov * D / 4));
+  const zenithUp = f => f[2] > .9995 ? [1, 0, 0] : [0, 0, 1];
 
   const pad = n => String(n).padStart(2, '0');
   const local = (d, tz) => { const x = new Date(d.getTime() + tz * 36e5); return { y: x.getUTCFullYear(), mo: x.getUTCMonth() + 1, d: x.getUTCDate(), w: '일월화수목금토'[x.getUTCDay()], hm: pad(x.getUTCHours()) + ':' + pad(x.getUTCMinutes()) }; };
@@ -68,12 +125,22 @@ const Sky = (() => {
   const sgn = n => (n < 0 && Math.round(n) ? '−' : '') + Math.abs(Math.round(n)) + '°';
   const mag = m => (m <= -.05 ? '−' : '') + Math.abs(m).toFixed(1);
   // 정북에서 동쪽 또는 서쪽으로 돌린 각도
-  const fromN = az => { const a = Math.round(az) % 360; return a === 0 ? '북 0°' : a === 180 ? '남 180°' : a < 180 ? `동 ${a}°` : `서 ${360 - a}°`; };
-  const turn = az => az === 0 ? '정북을 바라봅니다' : az === 180 ? '정북에서 180° 돌아선 정반대 방향' : az < 180 ? `정북에서 동쪽(오른쪽)으로 ${az}°` : `정북에서 서쪽(왼쪽)으로 ${360 - az}°`;
+  const fromN = az => { const a = Math.round(az) % 360; return `${compass(a)} ${a}°`; };
+  const turn = az => az === 0 ? '방위각 0°, 정북' : az === 180 ? '방위각 180°, 정북의 반대쪽' : az < 180 ? `방위각 ${az}°, 정북에서 오른쪽으로 ${az}°` : `방위각 ${az}°, 정북에서 왼쪽으로 ${360 - az}°`;
   const short = n => n.replace(/자리$/, '');
+  // 건물·산에 가린 높이. mask는 방위 5°마다 고도를 적은 72칸 배열
+  const skyline = (o, az) => { const m = o.mask; if (!m) return 0; const q = ((az % 360) + 360) % 360 / 5, i = Math.floor(q); return m[i % 72] * (1 - q + i) + m[(i + 1) % 72] * (q - i); };
+  const blocked = (o, v) => { if (v[2] <= 0) return true; if (!o.mask) return false; const a = altaz(v); return a.alt < skyline(o, a.az); };
+  // 자기 편각(동쪽 +). WMM2025로 만든 5° 간격 표를 보간한다
+  function declination(lat, lon) {
+    const T = data.decl, y = Math.min(35.999, (lat + 90) / 5), x = ((lon + 180) % 360) / 5, i = Math.floor(y), k = Math.floor(x); let a = 0, b = 0;
+    for (const [n, w] of [[i, 1 - y + i], [i + 1, y - i]]) for (const [m, u] of [[k, 1 - x + k], [k + 1, x - k]]) { const d = T[n][m % 72] / 10 * D; a += w * u * Math.sin(d); b += w * u * Math.cos(d); }
+    return Math.atan2(a, b) / D;
+  }
+  const magNote = st => { const d = declination(st.lat, st.lon), a = Math.abs(Math.round(d)); return !a ? '방위각은 정북 기준이며, 이곳에서는 나침반의 북과 거의 같습니다.' : `방위각은 정북 기준입니다. 나침반(자북)으로 볼 때는 ${a}°를 ${d < 0 ? '더합니다' : '뺍니다'}. 예: 90° → 나침반 ${90 - Math.round(d)}°`; };
   // 한 방향(±45°)에 떠 있는 별자리. 눈에 잘 띄는 것부터 고른다.
-  function consIn(st, az, n) {
-    const a = data.cons.map(c => ({ n: c.n, rank: c.rank, ...altaz(rot(st.M, c.v)) })).map(c => ({ ...c, d: Math.abs((c.az - az + 540) % 360 - 180) })).filter(c => c.alt > 10 && c.alt < 78 && c.d < 45);
+  function consIn(st, az, n, o = {}) {
+    const a = data.cons.map(c => ({ n: c.n, rank: c.rank, ...altaz(rot(st.M, c.v)) })).map(c => ({ ...c, d: Math.abs((c.az - az + 540) % 360 - 180) })).filter(c => c.alt > Math.max(10, skyline(o, c.az)) && c.alt < 78 && c.d < 45);
     return [...new Set(a.sort((x, y) => x.rank - y.rank || x.d - y.d).map(c => c.n))].slice(0, n);
   }
   // 칸이 모자라면 처음과 끝을 지키며 고르게 뽑는다
@@ -123,49 +190,46 @@ const Sky = (() => {
 
   // 밤 전체를 한 장에 담은 시간표
   function timetable(pen, sts, o, step, page, pages) {
-    const st = sts[0], hm = s => local(s.date, o.tz).hm;
+    const st = sts[0], sees = sts.map(s => seeing(s, o)), hm = s => local(s.date, o.tz).hm;
     header(pen, st, o, '관측 시간표', '어느 시각에 어느 쪽을 볼지', sts.length > 1 ? `${hm(st)}~${hm(sts[sts.length - 1])}` : hm(st));
     pen.text('방향별로 보이는 별자리', 10, 36, { size: 4.4, bold: 1 });
-    const D = [['북쪽', 0, '정북'], ['동쪽', 90, '정북에서 동 90°'], ['남쪽', 180, '정북에서 180°'], ['서쪽', 270, '정북에서 서 90°']], cw = 43, x0 = 28;
+    const D = [['북쪽', 0, '0°'], ['동쪽', 90, '90°'], ['남쪽', 180, '180°'], ['서쪽', 270, '270°']], cw = 43, x0 = 28;
     D.forEach(([n, , d], i) => { pen.text(n, x0 + i * cw, 43, { size: 3.8, bold: 1 }); pen.text(d, x0 + i * cw + 9.5, 43, { size: 2.6, c: .7 }); });
     pen.line([[10, 44.8], [200, 44.8]], { c: 1, w: .4 });
     const rh = Math.min(15, 104 / sts.length); let y = 44.8;
     sts.forEach((s, i) => {
-      pen.text(hm(s), 10, y + 5, { size: 4, bold: 1 }); if (rh > 9.4) pen.text(offText(i * step), 10, y + 8.8, { size: 2.8, c: .75 });
+      pen.text(hm(s), 10, y + 5, { size: 4, bold: 1 }); if (rh > 9.4) pen.text(offText(i * step), 10, y + 8.8, { size: 2.8, c: .75 }); if (rh > 12.5 && o.grades?.[i]) pen.text(o.grades[i], 10, y + 12.4, { size: 2.8 });
       D.forEach(([, az], j) => {
-        const c = consIn(s, az, rh > 12 ? 6 : 4).map(short), lines = [''];
+        const c = consIn(s, az, rh > 12 ? 6 : 4, o).map(short), lines = [''];
         for (const n of c) { const t = lines[lines.length - 1], w = t ? t + ', ' + n : n; if (pen.measure(w, 3) > cw - 3) lines.push(n); else lines[lines.length - 1] = w; }
         lines.slice(0, Math.max(2, Math.floor((rh - 1.4) / 3.9))).forEach((t, k) => pen.text(t || '없음', x0 + j * cw, y + 4.7 + k * 3.9, { size: 3 }));
       });
       y += rh; pen.line([[10, y], [200, y]], { c: .3, w: .12 });
     });
     y += 10; pen.text('천체별 위치', 10, y, { size: 4.4, bold: 1 });
-    pen.text('윗줄: 정북에서 동·서로 돌린 각도, 아랫줄: 고도. 고도 10° 아래는 비웁니다.', 200, y, { size: 2.7, c: .75, align: 'right' });
+    pen.text('윗줄은 방위각(정북 0°, 시계 방향). 고도 10° 아래는 비웁니다.', 200, y, { size: 2.7, c: .75, align: 'right' });
     const idx = spread(sts.length, 7), tx = i => 72 + i * 130 / idx.length; y += 6.5;
     pen.text('천체', 10, y, { size: 2.7, c: .7 }); pen.text('별자리', 48, y, { size: 2.7, c: .7 });
     idx.forEach((k, i) => pen.text(hm(sts[k]), tx(i), y, { size: 3.3, bold: 1 })); y += 1.8;
     pen.line([[10, y], [200, y]], { c: 1, w: .4 });
     const all = [{ n: '달', con: st.moon.con, sym: 'moon', m: -99, at: s => s.moon.v }, ...st.planets.map((p, i) => ({ n: p.n, con: p.con, sym: 'planet', m: p.m - 40, at: s => s.planets[i].v })),
-      ...(o.dso === 'none' ? [] : data.dso.filter(d => o.dso === 'ngc' || d.messier).map(d => ({ n: d.id + (d.n ? ' ' + d.n : ''), con: d.con, sym: d.t, m: d.m, at: s => rot(s.M, d.v) })))]
+      ...(o.dso === 'none' ? [] : data.dso.filter(d => (o.dso === 'ngc' || d.messier) && (o.lim !== 'auto' || sts.some((s, i) => { const v = rot(s.M, d.v); return v[2] > .3 && sees[i].need(d.m, d.t, d.core, v); }))).map(d => ({ n: d.id + (d.n ? ' ' + d.n : ''), con: d.con, sym: d.t, m: d.m, at: s => rot(s.M, d.v) })))]
       .map(d => ({ ...d, pos: idx.map(k => altaz(d.at(sts[k]))) })).filter(d => Math.max(...d.pos.map(p => p.alt)) > (d.m < -30 ? 10 : 25)).sort((a, b) => a.m - b.m);
     const n = Math.floor((284 - y) / 7.6);
     for (const d of all.slice(0, n)) {
       mark(pen, d.sym, 11.6, y + 3.7, 1.2, st.moon.f); pen.text(fit(pen, d.n, 3, 32.5), 14.5, y + 4.8, { size: 3, bold: 1 }); pen.text(short(d.con), 48, y + 4.8, { size: 2.7 });
-      d.pos.forEach((p, i) => { if (p.alt < 10) return pen.text('–', tx(i), y + 4.8, { size: 3, c: .5 }); pen.text(fromN(p.az), tx(i), y + 3.4, { size: 2.9, bold: 1 }); pen.text(sgn(p.alt), tx(i), y + 6.6, { size: 2.8 }); });
+      d.pos.forEach((p, i) => { if (p.alt < 10) return pen.text('–', tx(i), y + 4.8, { size: 3, c: .5 }); pen.text(fromN(p.az), tx(i), y + 3.4, { size: 2.9, bold: 1 }); pen.text(p.alt < skyline(o, p.az) ? '가림' : '고도 ' + sgn(p.alt), tx(i), y + 6.6, { size: 2.8 }); });
       y += 7.6; pen.line([[10, y], [200, y]], { c: .3, w: .1 });
     }
-    footer(pen, '나침반의 북은 정북과 다릅니다. 한국에서는 자북이 정북보다 서쪽으로 약 8~9° 치우칩니다. 북극성이 정북에 가깝습니다.', page, pages);
+    footer(pen, magNote(st), page, pages);
   }
 
-  function sheet(pen, sts, at, view, o, step, page, pages) {
-    if (view[0] === 'T') return timetable(pen, sts, o, step, page, pages);
-    const st = sts[at], offMin = at * step;
-    const P = projector(view), { all, cx, cy, R, box } = P, L = local(st.date, o.tz);
-    const starR = m => Math.max(.13, (all ? .15 : .18) * Math.pow(1.35, 6 - m));
-    header(pen, st, o, all ? '하늘 전체' : view[1] + '쪽 하늘', all ? '머리 위를 올려다본 모양' : turn(view[2]), L.hm, offText(offMin));
-
+  // 지도 한 칸을 그리고, 그 안에 있는 천체 목록과 별 위치를 돌려준다
+  function map(pen, st, P, o, see) {
+    const { all, cx, cy, R, box } = P, starR = m => Math.max(.13, (all ? .15 : .18) * Math.pow(1.35, 6 - m));
     // 지도
     pen.clip(all ? { c: [cx, cy, R] } : { r: box });
+    pen.rect(cx - 400, cy - 400, 800, 800, { fill: 0 });
     if (o.mw) {
       const pole = [1, -1].map(s => rot(st.M, vec(192.8595, 27.1283).map(q => q * s))).sort((a, b) => dot(P.f, b) - dot(P.f, a))[0], g = P.p(pole);
       data.mw.forEach((rings, i) => {
@@ -180,7 +244,7 @@ const Sky = (() => {
     const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
     if (o.grid) {
       const g = { c: .32, w: .1 };
-      for (const h of [15, 30, 45, 60, 75]) curve(range(0, 360, 120).map(a => hvec(a, h)), g);
+      for (const h of [15, 30, 45, 60, 75]) curve(range(0, 360, 240).map(a => hvec(a, h)), g);
       for (let a = 0; a < 360; a += all ? 45 : 15) curve(range(0, a % 45 ? 75 : 90, 30).map(h => hvec(a, h)), g);
     }
     if (o.ecl) {
@@ -194,10 +258,11 @@ const Sky = (() => {
     }
 
     // 라벨 자리 관리
-    const taken = [], hit = b => taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
-    const horizon = all ? null : range(view[2] - 75, view[2] + 75, 100).map(a => P.p(hvec(a, 0)));
+    const names = [], taken = [], hit = b => taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+    const fa = altaz(P.f), hor = !all && fa.alt < 62 && fa.alt - P.fov * .75 < (o.mask ? Math.max(...o.mask) : 0), straight = P.fx === 1 && P.fy === 1;
+    const horizon = hor ? range(fa.az - 78, fa.az + 78, 312).map(a => P.p(hvec(a, skyline(o, a)))) : null;
     const groundY = x => { for (let i = 1; i < horizon.length; i++) if (horizon[i][0] >= x) { const [a, b] = [horizon[i - 1], horizon[i]]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return horizon[horizon.length - 1][1]; };
-    const okBox = b => [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].every(([x, y]) => P.inside(x, y, .8) && (all || y < groundY(x) - .6));
+    const okBox = b => [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].every(([x, y]) => P.inside(x, y, .8) && (!hor || !straight || y < groundY(x) - .6));
     const label = (s, x, y, gap, t) => {
       const w = pen.measure(s, t.size, t.bold), h = t.size * .74;
       const spots = t.center ? [0, 5, -5, 10, -10].flatMap(dy => [0, 9, -9, 18, -18].map(dx => [x - w / 2 + dx, y + h / 2 + dy]))
@@ -206,32 +271,46 @@ const Sky = (() => {
       return false;
     }, texts = [];
 
-    // 별
-    const seen = [];
-    for (const s of data.stars) {
-      if (s.m > o.lim) break;
-      const v = rot(st.M, s.v); if (v[2] < 0 || dot(P.f, v) < -.3) continue;
-      const [x, y] = P.p(v); if (!P.inside(x, y, -2)) continue;
-      seen.push([x, y, starR(s.m), s]);
+    // 별: 맨눈 한계(naked)보다 어두운 별은 도구로만 보이는 별로 구분한다
+    const seen = [], wide = P.fov > 55, auto = o.lim === 'auto', tool = wide ? 0 : gain(P.fov > 9 ? o.finderMm : Math.max(o.scopeMm, o.finderMm));
+    const dens = P.fov > 55 ? 6.5 : P.fov > 35 ? 7.2 : P.fov > 22 ? 8 : P.fov > 13 ? 8.8 : 10, top = wide ? 6.5 : Math.min(8, dens);
+    const size = (mg, hi) => all || wide ? starR(mg) : Math.min(3, .16 * Math.pow(1.36, Math.max(6.5, hi) - mg) * (P.fov < 25 ? .85 : 1));
+    const cosR = Math.cos(Math.min(179, P.fov * (all ? .52 : 1.05)) * D);
+    const put = (v, mg, s) => {
+      if (v[2] < 0 || dot(P.f, v) < cosR || blocked(o, v)) return;
+      const [x, y] = P.p(v); if (!P.inside(x, y, -2)) return;
+      const nk = auto ? see.lim(v) : wide ? o.lim : 6.5, cap = Math.min(dens, auto ? nk + tool : wide ? o.lim : 12);
+      if (mg > cap) { if (mg > 4.6 || !s) return; seen.push([x, y, .42, s, 2]); return; }
+      seen.push([x, y, size(mg, top), s, mg > nk ? 1 : 0]);
+    };
+    for (const s of data.stars) { if (s.m > dens) break; put(rot(st.M, s.v), s.m, s); }
+    if (!wide && data.deep) {
+      const c = unrot(st.M, P.f), d = data.deep, hi = Math.min(dens, auto ? see.zenith + tool + .1 : 12) * 20;
+      for (let i = 0; i < d.n && d.m[i] <= hi; i++) { const a = d.v[i * 3], q = d.v[i * 3 + 1], z = d.v[i * 3 + 2]; if (a * c[0] + q * c[1] + z * c[2] > cosR) put(rot(st.M, [a, q, z]), d.m[i] / 20, null); }
     }
-    for (let i = seen.length; i--;) { const [x, y, r, s] = seen[i]; if (s.m < 4.6) pen.circle(x, y, r + .22, { fill: 0 }); pen.circle(x, y, r, { fill: 1 }); if (s.m < 3.6) taken.push([x - r, y - r, x + r, y + r]); }
+    for (let i = seen.length; i--;) {
+      const [x, y, r, s, k] = seen[i];
+      if (k === 2) { pen.circle(x, y, r, { fill: 0, stroke: .75, w: .15 }); continue; }
+      if (s && s.m < 4.6) pen.circle(x, y, r + .22, { fill: 0 });
+      pen.circle(x, y, r, { fill: k ? .62 : 1 }); if (s && s.m < 3.6) taken.push([x - r, y - r, x + r, y + r]);
+    }
 
     // 태양계 천체
-    const list = [], add = (n, con, m, v, sym) => list.push({ n, con, m, ...altaz(v), sym });
+    const list = [], add = (n, con, m, v, sym, tool, x, y) => list.push({ n, con, m, ...altaz(v), sym, tool, v, x, y });
     const solar = [];
-    if (st.moon.v[2] > 0) {
+    if (!blocked(o, st.moon.v) && dot(P.f, st.moon.v) > -.3) {
       const [x, y] = P.p(st.moon.v);
       if (P.inside(x, y, 1)) {
         const n = [0, 1, 2].map(i => st.moon.v[i] + .02 * (st.sun[i] - st.moon.v[i] * dot(st.sun, st.moon.v))), l = Math.hypot(...n), q = P.p(n.map(c => c / l));
         const ang = Math.atan2(q[1] - y, q[0] - x);
         solar.push([x, y, 2.6, '달', () => moonMark(pen, x, y, 2.6, st.moon.f, ang)]);
-        add('달 (밝은 면 ' + Math.round(st.moon.f * 100) + '%)', st.moon.con, st.moon.m, st.moon.v, 'moon');
+        add('달 (밝은 면 ' + Math.round(st.moon.f * 100) + '%)', st.moon.con, st.moon.m, st.moon.v, 'moon', '맨눈', x, y);
       }
     }
     for (const p of st.planets) {
-      if (p.v[2] <= 0) continue; const [x, y] = P.p(p.v); if (!P.inside(x, y, 1)) continue;
+      if (blocked(o, p.v) || dot(P.f, p.v) < -.3) continue; const [x, y] = P.p(p.v); if (!P.inside(x, y, 1)) continue;
       const r = p.m > 5 ? 1 : 1.45; solar.push([x, y, r, p.n, () => planetMark(pen, x, y, r)]);
-      add(p.n, p.con, p.m, p.v, 'planet');
+      add(p.n, p.con, p.m, p.v, 'planet', see.need(p.m, '', 0, p.v), x, y);
     }
     for (const s of solar) { taken.push([s[0] - s[2], s[1] - s[2], s[0] + s[2], s[1] + s[2]]); }
     for (const s of solar) label(s[3], s[0], s[1], s[2] + .9, { size: 3.3, bold: 1 });
@@ -240,36 +319,46 @@ const Sky = (() => {
     const marks = [];
     if (o.dso !== 'none') for (const d of data.dso) {
       if (!d.messier && o.dso !== 'ngc') continue;
-      const v = rot(st.M, d.v); if (v[2] < .035) continue;
+      const v = rot(st.M, d.v); if (v[2] < .035 || dot(P.f, v) < -.3 || blocked(o, v)) continue;
+      const need = see.need(d.m, d.t, d.core, v); if (auto && !need) continue;
       const [x, y] = P.p(v); if (!P.inside(x, y, 1.5)) continue;
-      const r = all ? .85 : Math.min(3.2, Math.max(1.15, d.dim / 120 * 1.69));
-      marks.push([x, y, r, d]); add(d.id + (d.n ? ' ' + d.n : ''), d.con, d.m, v, d.t);
+      const r = all ? .85 : Math.min(wide ? 3.2 : 40, Math.max(1.15, d.dim / 120 * P.deg));
+      marks.push([x, y, r, d]); add(d.id + (d.n ? ' ' + d.n : ''), d.con, d.m, v, d.t, need, x, y);
     }
     marks.sort((a, b) => a[3].m - b[3].m);
-    for (const [x, y, r, d] of marks) { symbol(pen, d.t, x, y, r); taken.push([x - r, y - r, x + r, y + r]); }
+    for (const [x, y, r, d] of marks) { if (r > 4) pen.circle(x, y, r, { stroke: .6, w: .25, dash: [.5, .7] }); else symbol(pen, d.t, x, y, r); const q = r > 4 ? .5 : r; taken.push([x - q, y - q, x + q, y + q]); }
     for (const s of solar) s[4]();
 
-    if (o.snames) for (const [x, y, r, s] of seen) if (s.n && s.m < (all ? 1.7 : 3.6)) label(s.n, x, y, r + .7, { size: all ? 2.5 : 2.8 });
+    if (o.snames) for (const [x, y, r, s, k] of seen) if (s?.n && k !== 2 && s.m < (all ? 1.7 : 3.6)) label(s.n, x, y, r + .7, { size: all ? 2.5 : 2.8 });
     if (o.cnames) for (const c of data.cons) {
-      const v = rot(st.M, c.v); if (v[2] < .03 || dot(P.f, v) < -.2) continue;
-      const [x, y] = P.p(v); if (P.inside(x, y)) label(c.n, x, y, 0, { size: all ? 2.7 : 3.5, bold: 1, c: .6, center: 1 });
+      const v = rot(st.M, c.v); if (v[2] < .03 || dot(P.f, v) < -.2 || blocked(o, v)) continue;
+      const [x, y] = P.p(v); if (P.inside(x, y) && label(c.n, x, y, 0, { size: all ? 2.7 : 3.5, bold: 1, c: .6, center: 1 })) names.push({ id: c.id, n: c.n, box: taken[taken.length - 1] });
     }
-    for (const [x, y, r, d] of marks) if (!all || d.m < 6.6) label(d.id.replace('NGC ', ''), x, y, r + .55, { size: all ? 2 : 2.4 });
-    if (o.bayer && !all) for (const [x, y, r, s] of seen) if (s.b && s.m < 4.6) label(s.b, x, y, r + .4, { size: 2.5, c: .8 });
-    if (o.grid && !all) for (const h of [15, 30, 45, 60, 75]) label(h + '°', ...P.p(hvec(view[2], h)), 0, { size: 2.3, c: .6, center: 1 });
+    for (const [x, y, r, d] of marks) if (!all || d.m < 6.6) label(d.id.replace('NGC ', ''), x, y, (r > 4 ? Math.min(r * .75, 9) : r) + .55, { size: all ? 2 : 2.4 });
+    if (o.bayer && !all) for (const [x, y, r, s, k] of seen) if (s?.b && k !== 2 && s.m < (wide ? 4.6 : 6.5)) label(s.b, x, y, r + .4, { size: 2.5, c: .8 });
+    if (o.grid && !all) for (const h of [15, 30, 45, 60, 75]) label(h + '°', ...P.p(hvec(fa.az, h)), 0, { size: 2.3, c: .6, center: 1 });
+    // 파인더와 접안렌즈 시야
+    for (const c of P.rings || []) {
+      const q = P.p(c.v);
+      for (const d of o.finder === 'telrad' ? [4, 2, .5] : [+o.finder]) pen.circle(q[0], q[1], d / 2 * P.deg, { stroke: 1, w: .32 });
+      if (o.eye * P.deg > 1.2) { pen.circle(q[0], q[1], o.eye / 2 * P.deg, { stroke: 1, w: .32, dash: [.9, .6] }); }
+    }
     for (const [s, x, y, t] of texts) pen.text(s, x, y, { ...t, halo: 1 });
-    const z = P.p([0, 0, 1]); pen.line([[z[0] - 1.6, z[1]], [z[0] + 1.6, z[1]]], { c: 1, w: .2 }); pen.line([[z[0], z[1] - 1.6], [z[0], z[1] + 1.6]], { c: 1, w: .2 });
+    const z = dot(P.f, [0, 0, 1]) > -.3 ? P.p([0, 0, 1]) : [-99, -99]; pen.line([[z[0] - 1.6, z[1]], [z[0] + 1.6, z[1]]], { c: 1, w: .2 }); pen.line([[z[0], z[1] - 1.6], [z[0], z[1] + 1.6]], { c: 1, w: .2 });
     if (!all) { if (!hit([z[0] + 2, z[1] - 1.2, z[0] + 8, z[1] + 1.4])) pen.text('천정', z[0] + 2.2, z[1] + 1, { size: 2.6, halo: 1 }); }
 
     // 지평선과 방위
-    if (!all) {
-      pen.poly([[...horizon, [260, 300], [-50, 300]]], { fill: pen.dark ? .2 : .86 });
+    if (all && o.mask) pen.poly([range(0, 360, 360).map(a => P.p(hvec(a, 0))), range(0, 360, 360).map(a => P.p(hvec(a, skyline(o, a))))], { fill: pen.dark ? .2 : .86 });
+    if (hor) {
+      pen.poly([[...horizon, [cx + P.fx * 900, cy + P.fy * 1500], [cx - P.fx * 900, cy + P.fy * 1500]]], { fill: pen.dark ? .2 : .86 });
       const gc = pen.dark ? 1 : 0; pen.line(horizon, { c: 1, w: .3 });
-      for (let a = view[2] - 45; a <= view[2] + 45; a += 15) {
-        const az = (a + 360) % 360, [x, y] = P.p(hvec(a, 0)), main = az % 45 === 0, n = main ? compass(az) : fromN(az);
+      const st15 = P.fov < 30 ? 5 : 15, a0 = Math.round(fa.az / st15) * st15;
+      for (let a = a0 - st15 * 5; a <= a0 + st15 * 5; a += st15) {
+        const az = (a + 360) % 360, [x, y] = P.p(hvec(a, 0)); if (x < box[0] - 2 || x > box[2] + 2) continue;
+        const main = az % 45 === 0, n = main ? compass(az) : az + '°';
         const w = pen.measure(n, main ? 4.2 : 2.6, main) / 2 + 1, X = Math.max(box[0] + w, Math.min(box[2] - w, x));
-        pen.line([[x, y], [x, y + 1.2]], { c: gc, w: .3 });
-        pen.text(n, X, y + (main ? 5.4 : 4.2), { size: main ? 4.2 : 2.6, bold: main, align: 'center', c: gc });
+        pen.line([[x, y], [x, y + 1.2 * P.fy]], { c: gc, w: .3 });
+        pen.text(n, X, P.fy > 0 ? y + (main ? 5.4 : 4.2) : y - 1.8, { size: main ? 4.2 : 2.6, bold: main, align: 'center', c: gc });
       }
     }
     pen.unclip();
@@ -278,48 +367,70 @@ const Sky = (() => {
       for (let a = 0; a < 360; a += 45) { const v = P.p(hvec(a, 0)), dx = (v[0] - cx) / R, dy = (v[1] - cy) / R, main = a % 90 === 0; pen.text(compass(a), cx + dx * (R + 4.2), cy + dy * (R + 4) + 1.6, { size: main ? 5 : 3.4, bold: main, align: 'center' }); }
     } else pen.poly([[[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]], { stroke: 1, w: .4 });
 
+    return { list, seen, wide, names };
+  }
+
+  function sheet(pen, sts, at, view, o, step, page, pages) {
+    if (view[0] === 'T') return timetable(pen, sts, o, step, page, pages);
+    const fig = view[0][0] === '*' ? data.figs[view[0].slice(1)] : null;
+    if (fig) at = sts.reduce((b, s, i) => rot(s.M, fig.c)[2] > rot(sts[b].M, fig.c)[2] + .002 ? i : b, 0); // 가장 높이 뜨는 시각
+    const st = sts[at], L = local(st.date, o.tz), see = seeing(st, o), offMin = at * step, starR = m => Math.max(.13, .18 * Math.pow(1.35, 6 - m));
+    let geo, all = false;
+    if (fig) {
+      const f = rot(st.M, fig.c), a = altaz(f);
+      const inFig = data.dso.filter(d => d.con === view[1] && (o.dso === 'ngc' || d.messier) && see.need(d.m, d.t, d.core, rot(st.M, d.v))).sort((a, b) => a.m - b.m);
+      geo = { f, u: zenithUp(f), cx: 105, cy: 117, s: fovScale(178, fig.fov), box: PAPER, fov: fig.fov, flip: o.flip, rings: [{ v: inFig[0] ? rot(st.M, inFig[0].v) : f }] };
+      header(pen, st, o, view[1] + ' 확대', a.alt > 0 ? `${fromN(a.az)}, 고도 ${sgn(a.alt)}` : '이 밤에는 뜨지 않음', L.hm, offText(offMin));
+    } else {
+      geo = paperGeo(view); all = !!geo.R;
+      header(pen, st, o, all ? '하늘 전체' : view[0] === 'A' ? `방위각 ${view[2]}° 하늘` : view[1] + '쪽 하늘', all ? '머리 위를 올려다본 모양' : turn(view[2]), L.hm, offText(offMin));
+    }
+    const { list, wide } = map(pen, st, projector(geo), o, see), flipText = { h: '좌우 반전', hv: '상하좌우 반전' }[o.flip];
+
     // 범례
     const ly = 211.4; let x = 10;
-    pen.text('등급', x, ly + 1, { size: 2.7 }); x += 7.5;
-    for (let m = 0; m <= Math.floor(o.lim); m++) { const r = starR(m); x += r + .4; pen.circle(x, ly, r, { fill: 1 }); pen.text(String(m), x + r + .6, ly + 1, { size: 2.7 }); x += r + 3.6; }
-    x += 2;
-    if (o.dso !== 'none') for (const t of ['oc', 'gc', 'gx', 'nb', 'pn']) { symbol(pen, t, x + 1.2, ly, 1.15); pen.text(KIND[t], x + 3.5, ly + 1, { size: 2.7 }); x += pen.measure(KIND[t], 2.7) + 6; }
+    if (wide) { pen.text('등급', x, ly + 1, { size: 2.7 }); x += 7.5; }
+    if (wide || all) for (let m = 0; m <= (o.lim === 'auto' ? Math.min(6, Math.max(2, Math.floor(see.zenith))) : Math.floor(o.lim)); m++) { const r = starR(m); x += r + .4; pen.circle(x, ly, r, { fill: 1 }); pen.text(String(m), x + r + .6, ly + 1, { size: 2.7 }); x += r + 3.6; }
+    if (!wide) { pen.circle(x + .8, ly, .8, { fill: 1 }); pen.text('맨눈', x + 2.2, ly + 1, { size: 2.7 }); x += 9; pen.circle(x + .8, ly, .8, { fill: .62 }); pen.text('파인더', x + 2.2, ly + 1, { size: 2.7 }); x += 12; }
+    if (o.lim === 'auto') { pen.circle(x + .6, ly, .55, { fill: 0, stroke: .75, w: .15 }); pen.text('안 보임', x + 1.8, ly + 1, { size: 2.7 }); x += 11; }
+    x += 1;
+    if (o.dso !== 'none') for (const t of ['oc', 'gc', 'gx', 'nb', 'pn']) { symbol(pen, t, x + 1.2, ly, 1.15); pen.text(KIND[t], x + 3.5, ly + 1, { size: 2.7 }); x += pen.measure(KIND[t], 2.7) + 5; }
     planetMark(pen, x + 1.2, ly, 1.2); pen.text('행성', x + 3.5, ly + 1, { size: 2.7 }); x += 11.5;
-    if (o.ecl) { pen.line([[x, ly], [x + 7, ly]], { c: .75, w: .2, dash: [1.8, 1.1] }); pen.text('황도', x + 8, ly + 1, { size: 2.7 }); x += 15; pen.line([[x, ly], [x + 7, ly]], { c: .6, w: .22, dash: [.35, .9] }); pen.text('적도', x + 8, ly + 1, { size: 2.7 }); }
+    if (o.ecl && x < 172) { pen.line([[x, ly], [x + 5, ly]], { c: .75, w: .2, dash: [1.8, 1.1] }); pen.text('황도', x + 5.6, ly + 1, { size: 2.7 }); x += 12.5; pen.line([[x, ly], [x + 5, ly]], { c: .6, w: .22, dash: [.35, .9] }); pen.text('적도', x + 5.6, ly + 1, { size: 2.7 }); }
 
     // 관측 목록
     const ph = st.moon.phase, age = ph < 7 || ph > 353 ? '삭' : ph < 83 ? '초승달' : ph < 97 ? '상현' : ph < 173 ? '차는 달' : ph < 187 ? '보름' : ph < 263 ? '기우는 달' : ph < 277 ? '하현' : '그믐달';
     const ma = altaz(st.moon.v).alt;
     // 시간표: 같은 방향이 시간에 따라 어떻게 바뀌는지
-    pen.text(all ? '시간표: 방향별 별자리' : `시간표: ${view[1]}쪽에 보이는 별자리`, 10, 220.5, { size: 4, bold: 1 });
-    pen.text(`해 고도 ${sgn(st.sunAlt)} ${skyState(st.sunAlt)}  ·  달 ${age} ${ma > 0 ? '고도 ' + sgn(ma) : '지평선 아래'}`, 200, 220.5, { size: 2.8, align: 'right' });
+    pen.text(fig ? `시간표: ${view[1]}의 위치` : all ? '시간표: 방향별 별자리' : `시간표: ${view[1]}${view[0] === 'A' ? '에' : '쪽에'} 보이는 별자리`, 10, 220.5, { size: 4, bold: 1 });
+    pen.text(`${o.lim === 'auto' ? `맨눈 한계 약 ${see.zenith.toFixed(1)}등급${o.nelm ? ' (오늘 측정)' : ` (보틀 ${o.bortle})`}  ·  ` : ''}해 ${sgn(st.sunAlt)} ${skyState(st.sunAlt)}  ·  달 ${age} ${ma > 0 ? '고도 ' + sgn(ma) : '지평선 아래'}`, 200, 220.5, { size: 2.8, align: 'right' });
     const max = 6, from = Math.max(0, Math.min(at - 2, sts.length - max)), part = sts.slice(from, from + max), cw = 190 / Math.max(4, part.length);
     part.forEach((s, i) => {
       const x = 10 + i * cw, on = from + i === at;
       if (on) pen.rect(x, 223, cw, 6, { fill: 1 }); else pen.line([[x, 229], [x + cw, 229]], { c: 1, w: .3 });
       pen.text(local(s.date, o.tz).hm, x + 1.5, 227.4, { size: 3.9, bold: 1, c: on ? 0 : 1 });
       pen.text(offText((from + i) * step), x + cw - 1.5, 227.3, { size: 2.9, align: 'right', c: on ? 0 : .8 });
-      const rows = all ? [['북', 0], ['동', 90], ['남', 180], ['서', 270]].map(([n, a]) => { let c = consIn(s, a, 3).map(short), t; do t = n + '  ' + (c.join(', ') || '없음'); while (pen.measure(t, 2.9, on) > cw - 3 && c.pop()); return t; }) : consIn(s, view[2], 4);
+      const rows = fig ? (a => a.alt < 0 ? ['지평선 아래'] : [fromN(a.az), '고도 ' + sgn(a.alt), compass(a.az) + '쪽 하늘'])(altaz(rot(s.M, fig.c))) : all ? [['북', 0], ['동', 90], ['남', 180], ['서', 270]].map(([n, a]) => { let c = consIn(s, a, 3, o).map(short), t; do t = n + '  ' + (c.join(', ') || '없음'); while (pen.measure(t, 2.9, on) > cw - 3 && c.pop()); return t; }) : consIn(s, view[2], 4, o);
       (rows.length ? rows : ['없음']).forEach((t, k) => pen.text(t, x + 1.5, 233 + k * 4, { size: 2.9, bold: on }));
       if (i) pen.line([[x, 223], [x, 246]], { c: .4, w: .12 });
     });
 
     // 관측 목록
-    pen.text(all ? '이 시각에 보기 좋은 천체' : '이 방향에서 보기 좋은 천체', 10, 253, { size: 4, bold: 1 });
-    const N = 6, best = list.filter(d => d.alt >= 10 && (d.sym === 'moon' || d.m < 9.7)).sort((a, b) => ((b.sym === 'moon' || b.sym === 'planet') - (a.sym === 'moon' || a.sym === 'planet')) || a.m - b.m).slice(0, N * 2);
-    const cols = [0, 43, 66, 79, 92.5], heads = ['천체', '별자리', '등급', '정북에서', '고도'];
+    pen.text(fig ? '이 지도 안의 천체' : all ? '이 시각에 보기 좋은 천체' : '이 방향에서 보기 좋은 천체', 10, 253, { size: 4, bold: 1 });
+    const N = 6, best = list.filter(d => d.alt >= 10 && (o.lim !== 'auto' || d.tool) && d.m < 10.5).sort((a, b) => ((b.sym === 'moon' || b.sym === 'planet') - (a.sym === 'moon' || a.sym === 'planet')) || a.m - b.m).slice(0, N * 2);
+    const cols = [0, 41, 66.5, 83, 92.5], heads = ['천체', '별자리', '보는 도구', '방위각', '고도'];
     [10, 107.5].forEach((x0, c) => {
       heads.forEach((h, i) => pen.text(h, x0 + cols[i], 257.4, { size: 2.5, c: .65, align: i > 1 ? 'right' : 'left' }));
       pen.line([[x0, 258.5], [x0 + 92.5, 258.5]], { c: 1, w: .3 });
       best.slice(c * N, c * N + N).forEach((d, i) => {
         const y = 262.4 + i * 4.5;
         mark(pen, d.sym, x0 + 1.4, y - 1, 1.1, st.moon.f);
-        [fit(pen, d.n, 3, 38), short(d.con), mag(d.m), fromN(d.az), sgn(d.alt)].forEach((t, j) => pen.text(t, x0 + (j ? cols[j] : 4), y, { size: j === 1 ? 2.7 : 3, bold: !j || j === 3, align: j > 1 ? 'right' : 'left' }));
+        [fit(pen, d.n, 3, 38), short(d.con), d.tool || '어려움', fromN(d.az), sgn(d.alt)].forEach((t, j) => pen.text(t, x0 + (j ? cols[j] : 4), y, { size: j === 1 ? 2.7 : 3, bold: !j || j === 3, align: j > 1 ? 'right' : 'left' }));
         pen.line([[x0, y + 1.3], [x0 + 92.5, y + 1.3]], { c: .25, w: .1 });
       });
     });
     if (!best.length) pen.text('고도 10° 위에 표시할 천체가 없습니다.', 10, 263, { size: 3 });
-    footer(pen, all ? '머리 위로 들고 용지의 북을 실제 북쪽에 맞춥니다. 올려다본 모양이라 동서가 지도와 반대입니다.' : `${view[1]}쪽을 바라보고 지평선을 아래로 둡니다. 위쪽 십자가 머리 꼭대기입니다.`, page, pages);
+    footer(pen, fig ? `실선 원: ${o.finder === 'telrad' ? '텔라드 4°·2°·0.5°' : '파인더 ' + o.finder + '°'}, 점선 원: 접안렌즈 ${o.eye.toFixed(1)}°. 위쪽이 머리 꼭대기 방향입니다.${flipText ? ' ' + flipText + ' 그림입니다.' : ''}` : all ? '머리 위로 들고 용지의 북을 실제 북쪽에 맞춥니다. 올려다본 모양이라 동서가 지도와 반대입니다.' : magNote(st), page, pages);
   }
 
   // 화면용 펜
@@ -370,5 +481,5 @@ const Sky = (() => {
       unclip() { doc.restoreGraphicsState(); }
     };
   }
-  return { DIRS, load, moment, night, sheet, canvasPen, pdfPen, local, offText, altaz, rot, vec, get data() { return data; } };
+  return { skyline, blocked, declination, DIRS, load, loadDeep, seeing, map, projector, paperGeo, fovScale, zenithUp, hvec, unrot, fromN, sgn, mag, compass, KIND, consIn, short, gain, dot, moment, night, sheet, canvasPen, pdfPen, local, offText, altaz, rot, vec, get data() { return data; } };
 })();
