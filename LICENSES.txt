@@ -187,3 +187,5 @@ Greek glyphs: Copyright 2022 The Noto Project Authors (https://github.com/notofo
 
 decl.json: 세계 자기 모델 WMM2025 (NOAA NCEI / British Geological Survey, 공공 영역)로 계산한 편각 표
 관측 예보: Weather data by Open-Meteo.com (CC BY 4.0). 화면을 열 때 브라우저가 직접 받음
+
+도시 인구(lights.json): GeoNames (https://www.geonames.org/), CC BY 4.0. all-the-cities(MIT)에서 한국 도시를 골라 일부 도시의 인구를 어림값으로 고치거나 더함.

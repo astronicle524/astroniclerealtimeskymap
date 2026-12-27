@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#190d0e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=27">
 </head><body>
 <header><h1>천록 성도</h1></header>
 <main>
@@ -14,11 +14,21 @@
       <div id="top"><button type="button" id="gps"><small id="capl">위치</small><b id="capp"></b></button><button type="button" id="now"><small id="capn">현재 시간</small><b id="capt"></b></button><button type="button" id="compass"><span>휴대폰 나침반</span><small id="cmpl">눌러서 방향 맞추기</small><b id="cmpv"></b></button></div>
       <p id="fcline"></p>
       <div id="stage"><canvas id="cv" tabindex="0" role="img" aria-label="성도"></canvas></div>
+      <div id="cutrow"><span id="cuttx" role="status"></span><button type="button" id="cutdn" aria-label="덜 보이게">−</button><input id="cut" type="range" min="0" max="6.5" step="0.1" aria-label="보이는 별 등급"><button type="button" id="cutup" aria-label="더 보이게">+</button><button type="button" id="cutauto">자동</button></div>
       <div id="zoombox" hidden><div id="levels" role="group" aria-label="확대 단계"></div>
-        <div id="cutrow"><label><span id="cuttx"></span><input id="cut" type="range" min="2" max="10" step="0.1"></label><button type="button" id="cutauto">자동</button></div></div>
+        <div id="gear" hidden><p id="gsum"></p>
+          <label id="gtype">파인더 종류<select id="finder"><option value="scope">파인더 망원경</option><option value="telrad">텔라드</option></select></label>
+          <div class="four" id="gfin"><label>대물렌즈 mm<input id="finMm" type="number" inputmode="decimal" min="10" max="150"></label><label>초점거리 mm<input id="finF" type="number" inputmode="decimal" min="50" max="1000"></label><label>아이피스 mm<input id="finEp" type="number" inputmode="decimal" min="2" max="60" step="0.1"></label><label>겉보기 시야°<input id="finAf" type="number" inputmode="decimal" min="20" max="120"></label></div>
+          <div class="four" id="gtel"><label>대물렌즈 mm<input id="scopeMm" type="number" inputmode="decimal" min="30" max="1000"></label><label>초점거리 mm<input id="focal" type="number" inputmode="decimal" min="100" max="9000"></label><label>아이피스 mm<input id="ep" type="number" inputmode="decimal" min="2" max="60" step="0.1"></label><label>겉보기 시야°<input id="afov" type="number" inputmode="decimal" min="20" max="120"></label></div>
+          <div class="two"><button type="button" id="turnh">좌우 반전</button><button type="button" id="turnv">상하 반전</button></div>
+          <p class="note">처음 값은 가정입니다. 겉보기 시야는 아이피스 사양에 있으며, 모르면 50°로 두세요.</p></div></div>
       <div id="pager"><button type="button" id="prevp" aria-label="이전 장">이전</button><span id="pageno" role="status"></span><button type="button" id="nextp" aria-label="다음 장">다음</button><button type="button" id="big" aria-pressed="false">크게</button><button type="button" id="close">닫기</button></div>
     </div>
     <div class="row" id="times" role="group" aria-label="시각"></div>
+    <details id="count2"><summary>보이는 별 수로 맞추기</summary>
+      <p class="note"><b id="cntdir"></b>을 보고 두 팔을 뻗어 양손을 쫙 펴 나란히 댄 폭(약 50°)에서, 지평선부터 천정까지 맨눈에 보이는 별을 세어 넣으세요. 지도의 긴 점선 두 줄 사이입니다. 달은 빼고 행성은 넣습니다.</p>
+      <form id="cntform"><label>보이는 별 수<input id="cnt" type="number" inputmode="numeric" min="1" max="999"></label><button>맞추기</button></form>
+      <p class="note" id="cntmsg" role="status"></p><p class="note">구름이 없는 쪽에서 15분쯤 눈을 어둠에 익힌 뒤 세세요. 수가 적을수록 오차가 큽니다.</p></details>
     <div id="note"><p id="status"></p><ul id="legend"></ul></div>
     <section id="hide"><h2>시야가 가려지는 범위</h2><p class="note">건물이나 산의 윗선을 따라 그으세요. 지도에는 굵은 선으로 나오고, 그 아래는 점선과 흐린 표시가 됩니다.</p><canvas id="hz" role="img" aria-label="방위별로 가려진 높이"></canvas><button type="button" id="nomask" hidden>모두 지우기</button>
       <form id="save1"><label>지금 위치와 가려진 범위를 저장할 이름<input id="spotname" maxlength="16" autocomplete="off" placeholder="예: 집 옥상"></label><button>저장</button></form><p class="note" id="spotmsg" role="status"></p><ul id="spots"></ul></section>
@@ -40,11 +50,8 @@
     <section><h2>인쇄 바탕</h2><div class="seg" role="group" aria-label="바탕"><button type="button" id="white">흰 바탕</button><button type="button" id="black">검은 바탕</button></div></section>
     <details id="dset"><summary>관측 설정</summary>
       <label>하늘 어두움<select id="bortle"></select></label>
-      <label>오늘 측정: 작은곰자리 별 7개 중 보이는 수<select id="umi"><option value="0">측정 안 함</option><option value="2.5">2개</option><option value="3.6">3개</option><option value="4.3">4~6개</option><option value="5">7개 모두</option></select></label>
       <label>표시할 별<select id="lim"><option value="auto">오늘 보이는 별만</option><option value="4.5">4.5등급까지 모두</option><option value="5.5">5.5등급까지 모두</option><option value="6.5">6.5등급까지 모두</option></select></label>
-      <div class="two"><label>망원경 구경(mm)<input id="scopeMm" type="number" inputmode="numeric" min="30" max="1000"></label><label>망원경 초점거리(mm)<input id="focal" type="number" inputmode="numeric" min="100" max="9000"></label>
-      <label>접안렌즈(mm)<input id="ep" type="number" inputmode="decimal" min="2" max="60" step="0.1"></label><label>접안렌즈 시야(°)<input id="afov" type="number" inputmode="numeric" min="30" max="120"></label>
-      <label>파인더<select id="finder"><option value="5">시야 5°</option><option value="6">시야 6°</option><option value="7">시야 7°</option><option value="8">시야 8°</option><option value="telrad">텔라드</option></select></label><label>보이는 모양<select id="flip"><option value="">눈으로 본 그대로</option><option value="hv">상하좌우 반전</option><option value="h">좌우 반전</option></select></label></div>
+      <label>인쇄용 별자리 확대 지도 모양<select id="flip"><option value="">눈으로 본 그대로</option><option value="hv">상하좌우 반전</option><option value="h">좌우 반전</option></select></label>
       <label class="chk"><input type="checkbox" id="grid">인쇄물에 고도·방위 격자</label>
       <button type="button" id="red" aria-pressed="false">적색 화면</button>
       <label class="chk"><input type="checkbox" id="bayer">별 기호(α, β)</label>
@@ -54,13 +61,13 @@
   </aside>
 </main>
 <footer><details><summary>계산 방법과 출처</summary>
-<p>보이는 별은 추정값입니다. 장소별 보틀 등급은 어림값이고, 달빛은 Krisciunas와 Schaefer(1991), 한계등급은 Schaefer(1990) 식으로 계산합니다. 구름, 미세먼지, 그날의 실제 조명은 별 선별에 반영하지 않습니다. 관측 설정에서 작은곰자리로 직접 재면 더 정확합니다.</p>
+<p>보이는 별은 추정값입니다. 장소별 보틀 등급은 어림값이고, 좌표를 넣거나 현재 위치를 쓰면 주변 도시의 인구와 거리로 어림합니다(인구: <a href="https://www.geonames.org/">GeoNames</a> CC BY 4.0에 어림값 보충). 실측이 아닙니다. 달빛은 Krisciunas와 Schaefer(1991) 모형으로 달의 위상과 고도, 별과 달의 각거리, 별의 고도를 별마다 넣어 계산하고(달이 지면 0), 한계등급은 Schaefer(1990) 식으로 계산합니다. 구름, 미세먼지, 그날의 실제 조명은 별 선별에 반영하지 않습니다. 보이는 별 수로 맞추면 내 눈과 그날 하늘에 더 가깝습니다.</p>
 <p>방위각은 정북 0°에서 시계 방향입니다. 나침반 보정에는 세계 자기 모델 WMM2025를 씁니다. 대기 굴절과 별의 고유운동은 뺐습니다. </p>
 <p>관측 예보: <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (CC BY 4.0). 구름을 가장 크게 보고 비, 안개, 미세먼지, 달빛, 박명을 더해 이 사이트가 정한 기준으로 매긴 점수입니다. 예보를 받으려고 약 5km 단위로 줄인 좌표를 Open-Meteo에 보냅니다. 그 밖의 입력과 저장한 장소는 이 기기의 브라우저에만 남습니다.</p>
 <p>별, 별자리선, 은하수, 천체 자료: d3-celestial (BSD). 해, 달, 행성: Astronomy Engine (MIT). PDF: jsPDF (MIT). 글꼴: IBM Plex Sans KR과 Noto Sans를 줄인 파일 (OFL). <a href="LICENSES.txt">라이선스 전문</a></p></details></footer>
 <p id="err" role="alert"></p>
 <div id="sheets" aria-hidden="true"></div>
 <script src="astronomy.browser.min.js"></script>
-<script src="sky.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="sky.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body></html>
