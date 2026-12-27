@@ -5,35 +5,44 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#190d0e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head><body>
 <header>
-  <h1>오늘의 밤하늘</h1>
+  <h1>오늘의 밤하늘 성도</h1>
   <button type="button" id="red" aria-pressed="false">적색 화면</button>
 </header>
+<section id="where" class="wrap" aria-label="장소와 시각">
+  <label>장소<select id="preset"></select></label>
+  <label>위도<input id="lat" autocomplete="off"></label>
+  <label>경도<input id="lon" autocomplete="off"></label>
+  <label>날짜<input id="date" type="date"></label>
+  <label>시각<input id="time" type="time"></label>
+  <button type="button" id="gps">현재 위치</button>
+  <p id="err" role="alert"></p>
+</section>
+<section id="fc" class="wrap" aria-label="관측 예보" hidden><p id="fcline"></p><div id="fcbars" role="group" aria-label="시간별 관측 조건"></div></section>
 <main>
-  <section id="where" aria-label="장소와 시각">
-    <label>장소<select id="preset"></select></label>
-    <label>날짜<input id="date" type="date"></label>
-    <label>시작 시각<select id="time"></select></label>
-    <div id="coordbox" hidden><label>위도, 경도<input id="coord" autocomplete="off" placeholder="37.4563, 126.7052"></label><button type="button" id="gps">현재 위치</button></div>
-    <p id="err" role="alert"></p>
-  </section>
-  <section id="fc" aria-label="관측 예보" hidden><p id="fcline"></p><div id="fcbars" role="group" aria-label="시간별 관측 조건"></div></section>
-  <section id="sky" aria-label="하늘 지도">
-    <div id="stage"><canvas id="cv" tabindex="0" role="img" aria-label="하늘 지도"></canvas><div id="tools"></div></div>
-    <p id="status"></p>
-  </section>
-  <section id="ctl">
-    <div id="times" role="group" aria-label="시각"></div>
-    <div id="dirbox">
-      <div id="dirs" role="group" aria-label="방위"></div>
-      <div id="azrow"><label>방위각<input id="az" type="number" inputmode="numeric" min="0" max="360"></label><button type="button" id="compass">휴대폰 나침반</button></div>
-      <label class="chk"><input type="checkbox" id="mag"><span id="magtxt">나침반 값(자북)으로 입력</span></label>
+  <section aria-label="성도">
+    <div id="modes"><div class="seg" role="group" aria-label="보기 방식"><button type="button" id="mpaper">인쇄 용지</button><button type="button" id="mmap">하늘 지도</button></div><button type="button" id="full">전체 화면</button></div>
+    <div class="row" id="times" role="group" aria-label="시각"></div>
+    <div class="row" id="dirs" role="group" aria-label="방위"></div>
+    <div id="view">
+      <div id="stage"><canvas id="cv" tabindex="0" role="img" aria-label="성도"></canvas></div>
+      <div id="tools"></div>
+      <div id="pager"><button type="button" id="prevp" aria-label="이전 장">이전</button><span id="pageno" role="status"></span><button type="button" id="nextp" aria-label="다음 장">다음</button><button type="button" id="big" aria-pressed="false">크게</button><button type="button" id="close">닫기</button></div>
     </div>
-    <div id="zoombox" hidden><div id="levels" role="group" aria-label="확대 단계"></div></div>
-    <h2 id="listtitle"></h2>
-    <ul id="list"></ul>
+    <p id="status"></p>
+    <div id="zoombox" hidden><div id="levels" class="seg" role="group" aria-label="확대 단계"></div></div>
+    <div id="listbox"><h2 id="listtitle"></h2><ul id="list"></ul></div>
+  </section>
+  <aside>
+    <section><h2>방위각 직접 입력</h2>
+      <div class="two" id="azrow"><label>0~360° (정북 0°)<input id="az" type="number" inputmode="numeric" min="0" max="360"></label><button type="button" id="compass">휴대폰 나침반</button></div>
+      <label class="chk"><input type="checkbox" id="mag"><span id="magtxt">나침반 값(자북)으로 입력</span></label></section>
+    <section><h2>시간 흐름</h2><div class="two"><label>간격<select id="step"><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option></select></label><label>마지막 시각<select id="count"></select></label></div></section>
+    <section><h2>뽑을 장</h2><div class="row" id="pages" role="group" aria-label="뽑을 장"></div>
+      <label class="gap">별자리 확대 지도 추가<select id="addfig"></select></label><div class="row" id="figs"></div></section>
+    <section><h2>인쇄 바탕</h2><div class="seg" role="group" aria-label="바탕"><button type="button" id="white">흰 바탕</button><button type="button" id="black">검은 바탕</button></div></section>
     <details id="dset"><summary>관측 설정</summary>
       <label>하늘 어두움<select id="bortle"></select></label>
       <label>오늘 측정: 작은곰자리 별 7개 중 보이는 수<select id="umi"><option value="0">측정 안 함</option><option value="2.5">2개</option><option value="3.6">3개</option><option value="4.3">4~6개</option><option value="5">7개 모두</option></select></label>
@@ -44,16 +53,8 @@
       <label class="chk"><input type="checkbox" id="grid">고도·방위 격자</label>
       <label class="chk"><input type="checkbox" id="bayer">별 기호(α, β)</label>
     </details>
-    <details id="dprint"><summary>인쇄와 PDF</summary>
-      <div class="seg" role="group" aria-label="바탕"><button type="button" id="white">흰 바탕</button><button type="button" id="black">검은 바탕</button></div>
-      <div class="two"><label>시간 간격<select id="step"><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option></select></label><label>마지막 시각<select id="count"></select></label></div>
-      <p class="cap">뽑을 장</p><div id="pages" role="group" aria-label="뽑을 장"></div>
-      <label>확대해서 뽑을 별자리 추가<select id="addfig"></select></label><div id="figs"></div>
-      <button type="button" id="prev" aria-pressed="false">화면에서 미리보기</button>
-      <button type="button" class="hot" id="print">인쇄</button><button type="button" id="pdf">PDF 저장</button>
-      <p id="msg" role="status"></p>
-    </details>
-  </section>
+    <div id="save"><button type="button" class="hot" id="print">전체 인쇄</button><div class="two"><button type="button" id="one">이 장만 인쇄</button><button type="button" id="pdf">PDF 저장</button></div><p id="msg" role="status"></p></div>
+  </aside>
 </main>
 <footer><details><summary>계산 방법과 출처</summary>
 <p>보이는 별은 추정값입니다. 장소별 보틀 등급은 어림값이고, 달빛은 Krisciunas와 Schaefer(1991), 한계등급은 Schaefer(1990) 식으로 계산합니다. 구름, 미세먼지, 그날의 실제 조명은 별 선별에 반영하지 않습니다. 관측 설정에서 작은곰자리로 직접 재면 더 정확합니다.</p>
@@ -62,6 +63,6 @@
 <p>별, 별자리선, 은하수, 천체 자료: d3-celestial (BSD). 해, 달, 행성: Astronomy Engine (MIT). PDF: jsPDF (MIT). 글꼴: IBM Plex Sans KR과 Noto Sans를 줄인 파일 (OFL). <a href="LICENSES.txt">라이선스 전문</a></p></details></footer>
 <div id="sheets" aria-hidden="true"></div>
 <script src="astronomy.browser.min.js"></script>
-<script src="sky.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="sky.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body></html>
