@@ -77,9 +77,6 @@ const Sky = (() => {
       decl, figs: figures(sky), ids: Object.fromEntries(sky.cons.map(c => [c[0], c[1] + '자리'])), deep: null,
       mw: sky.mw.map(r => r.map(p => p.map(q => vec(q[0], q[1])))), con
     };
-    // 별자리마다 두 번째로 밝은 별의 등급. 이보다 어두운 하늘이라야 모양을 알아볼 수 있다
-    const bright = data.stars.filter(q => q.m < 5.5); data.second = {};
-    for (const id in data.figs) { const vs = data.lines.filter(l => l.id === id).flatMap(l => l.p); data.second[id] = bright.filter(q => vs.some(v => dot(v, q.v) > .999999)).map(q => q.m).sort((x, y) => x - y)[1] ?? 9; }
   }
 
   // 한 시각의 하늘 상태. J2000 좌표에 세차·장동·지구 자전을 적용한다.
@@ -191,6 +188,20 @@ const Sky = (() => {
   const mark = (pen, sym, x, y, r, f) => sym === 'moon' ? moonMark(pen, x, y, r * 1.1, f, 0) : sym === 'planet' ? planetMark(pen, x, y, r) : symbol(pen, sym, x, y, r);
   const fit = (pen, n, size, w) => { if (pen.measure(n, size, 1) <= w) return n; n = n.split(' (')[0]; const q = n.match(/^(M\d+|(?:NGC|IC|Cr|Mel) \d+) /); return pen.measure(n, size, 1) <= w || !q ? n : q[1]; };
 
+  // 기호 설명에 쓰는 작은 그림 하나(5×5)
+  function icon(pen, t) {
+    pen.rect(0, 0, 5, 5, { fill: 0 });
+    if (t === 'star') { pen.circle(1.5, 2.5, 1.1, { fill: 1 }); pen.circle(3.9, 2.5, .5, { fill: 1 }); }
+    else if (t === 'dim') pen.circle(2.5, 2.5, .8, { fill: .62 });
+    else if (t === 'hid') pen.circle(2.5, 2.5, .6, { fill: 0, stroke: .75, w: .2 });
+    else if (t === 'line') { pen.line([[.4, 4], [2.4, 1.2], [4.6, 2.6]], { c: .55, w: .3 }); for (const p of [[.6, 3.8], [2.4, 1.2], [4.5, 2.6]]) pen.circle(...p, .45, { fill: 1 }); }
+    else if (t === 'mw') pen.rect(0, 0, 5, 5, { fill: .15 });
+    else if (t === 'zen') { pen.line([[.9, 2.5], [4.1, 2.5]], { c: 1, w: .25 }); pen.line([[2.5, .9], [2.5, 4.1]], { c: 1, w: .25 }); }
+    else if (t === 'ring') pen.circle(2.5, 2.5, 1.9, { stroke: 1, w: .32 });
+    else if (t === 'eye') pen.circle(2.5, 2.5, 1.9, { stroke: 1, w: .32, dash: [.9, .6] });
+    else mark(pen, t, 2.5, 2.5, 1.5, .4);
+  }
+
   // 바라보는 곳의 별이 1시간 동안 움직이는 각도와 방향을 실제로 계산한다
   function drift(st, f, all) {
     const north = st.lat >= 0, spin = `${north ? '북극성' : '천구의 남극'}을 중심으로 1시간에 15° ${north ? '시계 반대' : '시계'} 방향으로 돕니다`;
@@ -261,20 +272,19 @@ const Sky = (() => {
     const curve = (vs, s) => { let run = []; for (const v of vs) { if (dot(P.f, v) > -.4 && v[2] > -.12) run.push(P.p(v)); else { if (run.length > 1) pen.line(run, s); run = []; } } if (run.length > 1) pen.line(run, s); };
     const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
     if (o.grid) {
-      const g = { c: o.screen ? .24 : .32, w: .1 };
-      for (const h of o.screen ? [30, 60] : [15, 30, 45, 60, 75]) curve(range(0, 360, 240).map(a => hvec(a, h)), g);
-      for (let a = 0; a < 360; a += all || o.screen ? 45 : 15) curve(range(0, a % 45 ? 75 : 90, 30).map(h => hvec(a, h)), g);
+      const g = { c: .32, w: .1 };
+      for (const h of [15, 30, 45, 60, 75]) curve(range(0, 360, 240).map(a => hvec(a, h)), g);
+      for (let a = 0; a < 360; a += all ? 45 : 15) curve(range(0, a % 45 ? 75 : 90, 30).map(h => hvec(a, h)), g);
     }
     if (o.ecl) {
       const e = 23.4393 * D;
       curve(range(0, 360, 180).map(l => rot(st.M, [Math.cos(l * D), Math.sin(l * D) * Math.cos(e), Math.sin(l * D) * Math.sin(e)])), { c: .75, w: .2, dash: [1.8, 1.1] });
       curve(range(0, 360, 180).map(l => rot(st.M, vec(l, 0))), { c: .6, w: .16, dash: [.35, .9] });
     }
-    const segs = [], scr = o.screen, faint = (id, v) => scr && P.fov > 55 && data.second[id] > (o.lim === 'auto' ? see.lim(v) : o.lim); // 화면용 지도는 글자와 표시를 줄이고 별자리를 도드라지게 한다
+    const segs = []; // 눌린 별자리를 찾을 때 쓴다
     if (o.lines) for (const l of data.lines) {
-      if (faint(l.id, rot(st.M, data.figs[l.id].c))) continue;
-      const v = l.p.map(q => rot(st.M, q)), ls = !scr ? { c: .55, w: .22 } : o.focus && l.id !== o.focus ? { c: .4, w: .2 } : { c: .75, w: .32, tint: 1 };
-      for (let i = 1; i < v.length; i++) if (v[i][2] > -.05 || v[i - 1][2] > -.05) if (dot(P.f, v[i]) > -.5 && dot(P.f, v[i - 1]) > -.5) { const a = P.p(v[i - 1]), b = P.p(v[i]); segs.push([l.id, a, b]); pen.line([a, b], ls); }
+      const v = l.p.map(q => rot(st.M, q));
+      for (let i = 1; i < v.length; i++) if (v[i][2] > -.05 || v[i - 1][2] > -.05) if (dot(P.f, v[i]) > -.5 && dot(P.f, v[i - 1]) > -.5) { const a = P.p(v[i - 1]), b = P.p(v[i]); segs.push([l.id, a, b]); pen.line([a, b], { c: .55, w: .22 }); }
     }
 
     // 라벨 자리 관리
@@ -300,8 +310,8 @@ const Sky = (() => {
       if (v[2] < 0 || dot(P.f, v) < cosR || blocked(o, v)) return;
       const [x, y] = P.p(v); if (!P.inside(x, y, -2)) return;
       const nk = auto ? see.lim(v) : wide ? o.lim : 6.5, cap = Math.min(dens, auto ? nk + tool : wide ? o.lim : 12);
-      if (mg > cap) { if (mg > 4.6 || !s || (scr && wide)) return; seen.push([x, y, .42, s, 2]); return; }
-      seen.push([x, y, size(mg, top) * (scr && wide ? 1.35 : 1), s, mg > nk ? 1 : 0]);
+      if (mg > cap) { if (mg > 4.6 || !s) return; seen.push([x, y, .42, s, 2]); return; }
+      seen.push([x, y, size(mg, top), s, mg > nk ? 1 : 0]);
     };
     for (const s of data.stars) { if (s.m > dens) break; put(rot(st.M, s.v), s.m, s); }
     if (!wide && data.deep) {
@@ -340,7 +350,7 @@ const Sky = (() => {
     if (o.dso !== 'none') for (const d of data.dso) {
       if (!d.messier && o.dso !== 'ngc') continue;
       const v = rot(st.M, d.v); if (v[2] < .035 || dot(P.f, v) < -.3 || blocked(o, v)) continue;
-      const need = see.need(d.m, d.t, d.core, v); if (auto && !need) continue; if (scr && wide && need !== '맨눈' && !(d.messier && d.m < 6.5)) continue;
+      const need = see.need(d.m, d.t, d.core, v); if (auto && !need) continue;
       const [x, y] = P.p(v); if (!P.inside(x, y, 1.5)) continue;
       const r = all ? .85 : Math.min(wide ? 3.2 : 40, Math.max(1.15, d.dim / 120 * P.deg));
       marks.push([x, y, r, d]); add(d.id + (d.n ? ' ' + d.n : ''), d.con, d.m, v, d.t, need, x, y);
@@ -349,15 +359,14 @@ const Sky = (() => {
     for (const [x, y, r, d] of marks) { if (r > 4) pen.circle(x, y, r, { stroke: .6, w: .25, dash: [.5, .7] }); else symbol(pen, d.t, x, y, r); const q = r > 4 ? .5 : r; taken.push([x - q, y - q, x + q, y + q]); }
     for (const s of solar) s[4]();
 
-    const starNames = () => { for (const [x, y, r, s, k] of seen) if (s?.n && k !== 2 && s.m < (all ? 1.7 : scr && wide ? 2.2 : 3.6)) label(s.n, x, y, r + .7, { size: all ? 2.5 : scr ? 2.6 : 2.8, c: scr ? .85 : 1 }); };
-    const conNames = () => { for (const c of data.cons) {
-      const v = rot(st.M, c.v); if (v[2] < .03 || dot(P.f, v) < -.2 || blocked(o, v) || faint(c.id, v)) continue;
-      const [x, y] = P.p(v); if (P.inside(x, y) && label(c.n, x, y, 0, { size: all ? 2.7 : scr ? 3.2 : 3.5, bold: 1, c: scr ? 1 : .6, tint: scr, center: 1 })) names.push({ id: c.id, n: c.n, box: taken[taken.length - 1] });
-    } };
-    if (scr && wide) { conNames(); starNames(); } else { starNames(); conNames(); }
+    if (o.snames) for (const [x, y, r, s, k] of seen) if (s?.n && k !== 2 && s.m < (all ? 1.7 : 3.6)) label(s.n, x, y, r + .7, { size: all ? 2.5 : 2.8 });
+    if (o.cnames) for (const c of data.cons) {
+      const v = rot(st.M, c.v); if (v[2] < .03 || dot(P.f, v) < -.2 || blocked(o, v)) continue;
+      const [x, y] = P.p(v); if (P.inside(x, y) && label(c.n, x, y, 0, { size: all ? 2.7 : 3.5, bold: 1, c: .6, center: 1 })) names.push({ id: c.id, n: c.n, box: taken[taken.length - 1] });
+    }
     for (const [x, y, r, d] of marks) if (!all || d.m < 6.6) label(d.id.replace('NGC ', ''), x, y, (r > 4 ? Math.min(r * .75, 9) : r) + .55, { size: all ? 2 : 2.4 });
     if (o.bayer && !all) for (const [x, y, r, s, k] of seen) if (s?.b && k !== 2 && s.m < (wide ? 4.6 : 6.5)) label(s.b, x, y, r + .4, { size: 2.5, c: .8 });
-    if (o.grid && !all) for (const h of scr ? [30, 60] : [15, 30, 45, 60, 75]) label(h + '°', ...P.p(hvec(fa.az, h)), 0, { size: 2.3, c: .6, center: 1 });
+    if (o.grid && !all) for (const h of [15, 30, 45, 60, 75]) label(h + '°', ...P.p(hvec(fa.az, h)), 0, { size: 2.3, c: .6, center: 1 });
     // 파인더와 접안렌즈 시야
     for (const c of P.rings || []) {
       const q = P.p(c.v);
@@ -462,13 +471,12 @@ const Sky = (() => {
   function canvasPen(ctx, k, theme = 'white') {
     const dark = theme !== 'white', col = d => theme === 'red' ? `rgb(${Math.round(12 + 233 * Math.pow(d, .75))},${Math.round(4 + 46 * d)},${Math.round(3 + 32 * d)})` : `rgb(${[0, 0, 0].fill(tone(d, dark)).join()})`;
     ctx.setTransform(k, 0, 0, k, 0, 0); ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
-    const hue = (d, t) => { if (!t || !dark || theme === 'red') return col(d); const q = tone(d, true); return `rgb(${q},${Math.round(q * .8)},${Math.round(q * .5)})`; };
     const font = (s, b) => { ctx.font = `${b ? 700 : 400} ${s * 10}px Sheet, sans-serif`; };
-    const end = s => { if (s.fill !== undefined) { ctx.fillStyle = col(s.fill); ctx.fill('evenodd'); } if (s.stroke !== undefined) { ctx.strokeStyle = hue(s.stroke, s.tint); ctx.lineWidth = s.w; ctx.setLineDash(s.dash || []); ctx.stroke(); } };
+    const end = s => { if (s.fill !== undefined) { ctx.fillStyle = col(s.fill); ctx.fill('evenodd'); } if (s.stroke !== undefined) { ctx.strokeStyle = col(s.stroke); ctx.lineWidth = s.w; ctx.setLineDash(s.dash || []); ctx.stroke(); } };
     const path = (p, close) => { p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (close) ctx.closePath(); };
     return {
       dark,
-      line(p, s) { ctx.beginPath(); path(p); end({ stroke: s.c, w: s.w, dash: s.dash, tint: s.tint }); },
+      line(p, s) { ctx.beginPath(); path(p); end({ stroke: s.c, w: s.w, dash: s.dash }); },
       poly(rs, s) { ctx.beginPath(); rs.forEach(r => path(r, true)); end(s); },
       circle(x, y, r, s) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); end(s); },
       rect(x, y, w, h, s) { ctx.beginPath(); ctx.rect(x, y, w, h); end(s); },
@@ -476,7 +484,7 @@ const Sky = (() => {
       text(t, x, y, s) {
         const w = this.measure(t, s.size, s.bold); ctx.save(); ctx.translate(x - (s.align === 'right' ? w : s.align === 'center' ? w / 2 : 0), y); ctx.scale(.1, .1); ctx.setLineDash([]);
         if (s.halo) { ctx.strokeStyle = col(0); ctx.lineWidth = 7; ctx.strokeText(t, 0, 0); }
-        ctx.fillStyle = hue(s.c ?? 1, s.tint); ctx.fillText(t, 0, 0); ctx.restore();
+        ctx.fillStyle = col(s.c ?? 1); ctx.fillText(t, 0, 0); ctx.restore();
       },
       clip(c) { ctx.save(); ctx.beginPath(); if (c.c) ctx.arc(...c.c, 0, 7); else ctx.rect(c.r[0], c.r[1], c.r[2] - c.r[0], c.r[3] - c.r[1]); ctx.clip(); },
       unclip() { ctx.restore(); }
@@ -506,5 +514,5 @@ const Sky = (() => {
       unclip() { doc.restoreGraphicsState(); }
     };
   }
-  return { drift, skyline, blocked, declination, DIRS, load, loadDeep, seeing, map, projector, paperGeo, fovScale, zenithUp, hvec, unrot, fromN, sgn, mag, compass, KIND, consIn, short, gain, dot, moment, night, sheet, canvasPen, pdfPen, local, offText, altaz, rot, vec, get data() { return data; } };
+  return { drift, icon, skyline, blocked, declination, DIRS, load, loadDeep, seeing, map, projector, paperGeo, fovScale, zenithUp, hvec, unrot, fromN, sgn, mag, compass, KIND, consIn, short, gain, dot, moment, night, sheet, canvasPen, pdfPen, local, offText, altaz, rot, vec, get data() { return data; } };
 })();

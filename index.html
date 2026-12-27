@@ -1,36 +1,36 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
-<title>오늘의 밤하늘 성도</title>
+<title>천록 성도</title>
 <meta name="description" content="위치, 날짜, 시각, 방위를 넣으면 지금 그쪽 하늘에서 보이는 별을 보여 주고 A4 성도로 인쇄하는 도구">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#190d0e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=13">
 </head><body>
-<header><h1>오늘의 밤하늘 성도</h1></header>
+<header><h1>천록 성도</h1></header>
 <main>
   <section id="chart" aria-label="성도">
-    <div id="modes"><div class="seg" role="group" aria-label="보기 방식"><button type="button" id="mpaper">인쇄 용지</button><button type="button" id="mmap">하늘 지도</button></div><button type="button" id="full">전체 화면</button></div>
     <div id="view">
-      <div id="cap"><b id="capt"></b><span id="capp"></span><span id="capd"></span><button type="button" id="now" hidden>지금으로</button></div>
-      <div class="row" id="dirs" role="group" aria-label="방위"></div>
-      <div id="zoombox" hidden><div id="levels" class="seg" role="group" aria-label="확대 단계"></div></div>
+      <div id="top"><button type="button" id="gps"><small id="capl">위치</small><b id="capp"></b></button><button type="button" id="now"><small id="capn">현재 시간</small><b id="capt"></b></button></div>
+      <p id="fcline"></p>
       <div id="stage"><canvas id="cv" tabindex="0" role="img" aria-label="성도"></canvas></div>
+      <div id="zoombox" hidden><div id="levels" role="group" aria-label="확대 단계"></div></div>
       <div id="pager"><button type="button" id="prevp" aria-label="이전 장">이전</button><span id="pageno" role="status"></span><button type="button" id="nextp" aria-label="다음 장">다음</button><button type="button" id="big" aria-pressed="false">크게</button><button type="button" id="close">닫기</button></div>
     </div>
-    <p id="status"></p>
     <div class="row" id="times" role="group" aria-label="시각"></div>
-    <section id="fc" aria-label="관측 예보" hidden><p id="fcline"></p><div id="fcbars" role="group" aria-label="시간별 관측 조건"></div></section>
-    <div id="listbox"><h2 id="listtitle"></h2><ul id="list"></ul></div>
+    <div id="note"><p id="status"></p><ul id="legend"></ul></div>
+    <div id="modes" role="group" aria-label="보기 방식"><button type="button" id="mmap">천록 성도</button><button type="button" id="full">전체 화면</button><button type="button" id="mpaper">인쇄 형태</button></div>
   </section>
-  <aside><details id="setbox"><summary>인쇄와 설정</summary><div id="sets">
-    <section id="where"><h2>장소와 시각</h2><div class="two">
-      <label>장소<select id="preset"></select></label><button type="button" id="gps">현재 위치</button>
-      <label>위도<input id="lat" autocomplete="off"></label><label>경도<input id="lon" autocomplete="off"></label>
-      <label>날짜<input id="date" type="date"></label><label>시작 시각<input id="time" type="time"></label></div></section>
-    <section><h2>방위각 직접 입력</h2>
-      <div class="two" id="azrow"><label>0~360° (정북 0°)<input id="az" type="number" inputmode="numeric" min="0" max="360"></label><button type="button" id="compass">휴대폰 나침반</button></div>
+  <aside>
+    <section><h2>방향</h2><div id="dirs" role="group" aria-label="방위"></div>
+      <div class="two" id="azrow"><label>방위각 0~360° (정북 0°)<input id="az" type="number" inputmode="numeric" min="0" max="360"></label><button type="button" id="compass">휴대폰 나침반</button></div>
       <label class="chk"><input type="checkbox" id="mag"><span id="magtxt">나침반 값(자북)으로 입력</span></label></section>
+    <section><h2>시간 수정</h2><div class="two"><label>날짜<input id="date" type="date"></label><label>시각<input id="time" type="time"></label>
+      <button type="button" id="prevh">1시간 전</button><button type="button" id="nexth">1시간 뒤</button></div>
+      <div id="fc" hidden><p class="note">시간별 관측 조건. 막대가 높을수록 좋고, 누르면 그 시각으로 갑니다.</p><div id="fcbars" role="group" aria-label="시간별 관측 조건"></div></div></section>
+    <section id="where"><h2>지역 입력</h2><label>장소<select id="preset"></select></label><div class="two gap"><label>위도<input id="lat" autocomplete="off"></label><label>경도<input id="lon" autocomplete="off"></label></div></section>
+    <section id="listbox"><h2 id="listtitle"></h2><ul id="list"></ul></section>
+    <details id="setbox"><summary>인쇄와 설정</summary><div id="sets">
     <section><h2>가려진 지평선</h2><p class="note">건물이나 산의 윗선을 따라 그으면 그 아래 별을 뺍니다.</p><canvas id="hz" role="img" aria-label="방위별로 가려진 높이"></canvas><button type="button" id="nomask" hidden>모두 지우기</button></section>
     <section><h2>시간 흐름</h2><div class="two"><label>간격<select id="step"><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option></select></label><label>마지막 시각<select id="count"></select></label></div></section>
     <section><h2>뽑을 장</h2><div class="row" id="pages" role="group" aria-label="뽑을 장"></div>
@@ -48,7 +48,8 @@
       <label class="chk"><input type="checkbox" id="bayer">별 기호(α, β)</label>
     </details>
     <div id="save"><button type="button" class="hot" id="print">전체 인쇄</button><div class="two"><button type="button" id="one">이 장만 인쇄</button><button type="button" id="pdf">PDF 저장</button></div><p id="msg" role="status"></p></div>
-  </div></details></aside>
+  </div></details>
+  </aside>
 </main>
 <footer><details><summary>계산 방법과 출처</summary>
 <p>보이는 별은 추정값입니다. 장소별 보틀 등급은 어림값이고, 달빛은 Krisciunas와 Schaefer(1991), 한계등급은 Schaefer(1990) 식으로 계산합니다. 구름, 미세먼지, 그날의 실제 조명은 별 선별에 반영하지 않습니다. 관측 설정에서 작은곰자리로 직접 재면 더 정확합니다.</p>
@@ -58,6 +59,6 @@
 <p id="err" role="alert"></p>
 <div id="sheets" aria-hidden="true"></div>
 <script src="astronomy.browser.min.js"></script>
-<script src="sky.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="sky.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body></html>
