@@ -4,7 +4,7 @@
   const PLACES = [['인천', 37.4563, 126.7052, 8], ['인천 송도', 37.389, 126.643, 8], ['인천 영종도', 37.49, 126.52, 7], ['인천 강화도', 37.747, 126.488, 5], ['인천 영흥도', 37.26, 126.47, 5], ['서울', 37.5665, 126.978, 9], ['대전', 36.3504, 127.3845, 8], ['대구', 35.8714, 128.6014, 8], ['광주', 35.1595, 126.8526, 8], ['부산', 35.1796, 129.0756, 8], ['강릉', 37.7519, 128.8761, 6], ['제주', 33.4996, 126.5312, 7], ['보현산천문대', 36.1648, 128.9767, 4], ['소백산천문대', 36.9344, 128.4575, 4]];
   const BORTLE = ['', '1: 완전히 어두운 곳', '2: 매우 어두운 산간', '3: 시골', '4: 시골과 교외 사이', '5: 교외', '6: 밝은 교외', '7: 도시 외곽', '8: 도시', '9: 도심'];
   const ORDER = ['E', 'W', 'S', 'N', 'SE', 'SW', 'NE', 'NW'], DIR8 = Sky.DIRS.slice(2), p2 = n => String(n).padStart(2, '0');
-  const S = { lat: 37.4563, lon: 126.7052, place: '인천', date: '', time: '21:00', step: 60, count: 3, at: 0, az: 180, mag: false, zoom: null, level: 'fig', bortle: 8, umi: 0, lim: 'auto', scopeMm: 100, focal: 1000, ep: 25, afov: 50, finder: '6', flip: '', grid: true, bayer: false, bg: 'white', pages: ['T', 'Z', 'N', 'E', 'S', 'W'], figs: [], red: false, masks: {}, mode: 'map', v: 'S', gps: false };
+  const S = { lat: 37.4563, lon: 126.7052, place: '인천', date: '', time: '21:00', step: 60, count: 3, at: 0, az: 180, mag: false, zoom: null, level: 'fig', bortle: 8, umi: 0, lim: 'auto', scopeMm: 100, focal: 1000, ep: 25, afov: 50, finder: '6', flip: '', grid: true, bayer: false, bg: 'white', pages: ['T', 'Z', 'N', 'E', 'S', 'W'], figs: [], red: false, masks: {}, mode: 'map', v: 'S', gps: false, show: { star: 1, hid: 1, line: 1, con: 1, planet: 1, moon: 1, mw: 1, sname: 0, dso: 0, grid: 0 } };
   const NARROW = matchMedia('(max-width:760px)'), SKIP = ['mode', 'bg', 'date', 'at', 'umi', 'zoom', 'v'];
   let seek = false, live = false, day = false, wx = null, wxKey = '', ready = false, busy = false, cur = null, P = null, hits = null, raf = 0, deep = 0, fonts = null;
 
@@ -49,7 +49,7 @@
       const fit = full ? Math.min(sg.clientWidth, sg.clientHeight * 210 / 297) * (root.classList.contains('zoomed') ? 2.4 : 1) : sg.clientWidth;
       cv.style.width = fit + 'px'; cv.style.height = fit * 297 / 210 + 'px'; cv.width = Math.min(2480, fit * dpr); cv.height = Math.round(cv.width * 297 / 210);
       const J = jobs(), i = where(J), v = cview(); if (v[0][0] === '*') needDeep();
-      hits = Sky.sheet(Sky.canvasPen(cv.getContext('2d'), cv.width / 210, theme), offs().map(moment), S.at, v, { ...o, grades: grades() }, S.step, i + 1, i < 0 ? 0 : J.length); P = null; $('status').textContent = ''; $('legend').replaceChildren();
+      hits = Sky.sheet(Sky.canvasPen(cv.getContext('2d'), cv.width / 210, theme), offs().map(moment), S.at, v, { ...o, grades: grades() }, S.step, i + 1, i < 0 ? 0 : J.length); P = null; $('status').textContent = ''; $('legend').replaceChildren(); drawn = '';
       cv.setAttribute('aria-label', `${v[1]} 성도 용지`); return;
     }
     cv.style.width = '100%'; const wpx = cv.clientWidth;
@@ -57,7 +57,7 @@
     cv.style.height = hpx + 'px'; cv.width = wpx * dpr; cv.height = hpx * dpr;
     P = Sky.projector(geo(st, wpx / k, hpx / k)); P.k = k;
     if (P.fov < 55) needDeep();
-    hits = Sky.map(Sky.canvasPen(cv.getContext('2d'), k * dpr, theme), st, P, o, see); hits.st = st;
+    hits = Sky.map(Sky.canvasPen(cv.getContext('2d'), k * dpr, theme), st, P, { ...o, show: { ...S.show, dso: S.show.dso || S.zoom?.kind === 'obj' }, grid: !!S.show.grid, even: !S.zoom || S.level === 'fig' }, see); hits.st = st;
     const z = S.zoom, d = decl(), a = z ? Sky.altaz(P.f) : null, up = st.moon.v[2] > 0;
     $('status').textContent = z ? (a.alt < 0 ? `${z.n}: 지금은 지평선 아래` : `${z.n}: ${Sky.fromN(a.az)} (나침반 ${norm(a.az - d)}°), 고도 ${Sky.sgn(a.alt)}${Sky.blocked(o, P.f) ? ', 가려짐' : ''}`)
       : st.sunAlt > -6 ? '아직 밝아서 별을 보기 어렵습니다.' : `맨눈으로 약 ${see.zenith.toFixed(1)}등급까지 보임${o.nelm ? ' (오늘 측정)' : ' (추정)'}${up && st.moon.f > .1 ? `, 달빛 있음` : ''}. 별은 ${Sky.drift(st, P.f)}. 팔을 뻗으면 주먹 10°, 한 뼘 약 25°입니다.`; legend();
@@ -70,14 +70,16 @@
     $('capp').textContent = S.place || `${S.lat.toFixed(3)}, ${S.lon.toFixed(3)}`; $('capt').textContent = `${L.hm}  ${L.mo}월 ${L.d}일`;
     if (!seek) $('capl').textContent = S.gps ? '현재 위치' : '위치 (누르면 현재 위치)'; $('capn').textContent = !now ? '보는 시간 (누르면 지금)' : day ? '오늘 밤 (지금은 낮)' : '현재 시간';
   }
-  // 지금 지도에 나온 기호만 골라 설명한다
+  // 지도 표시: 항목마다 켜고 끄며, 뜻을 함께 적는다
+  const LAYERS = [['star', '맨눈에 보이는 별'], ['hid', '안 보이는 별'], ['line', '별자리선'], ['con', '별자리 이름'], ['planet', '행성'], ['moon', '달'], ['mw', '은하수 윤곽'], ['sname', '별 이름'], ['dso', '성운·성단·은하'], ['grid', '고도 눈금, 천정']];
+  let drawn = '';
   function legend() {
-    const z = S.zoom, has = t => hits.list.some(d => d.sym === t), L = [['star', '맨눈에 보이는 별, 클수록 밝음'], ...(z ? [['dim', '파인더·망원경으로 보이는 별']] : []), ...(S.lim === 'auto' ? [['hid', '오늘 밝기에서는 안 보이는 별']] : []), ['line', '별자리 모양을 이은 선'], ['planet', '행성'], ['moon', '달'], ...Object.entries(Sky.KIND)].filter(([t]) => !['planet', 'moon', 'oc', 'gc', 'gx', 'nb', 'pn', 'as'].includes(t) || has(t));
-    if (z && z.kind !== 'fig') L.push(['ring', S.finder === 'telrad' ? '텔라드 원' : `파인더 시야 ${S.finder}°`], ['eye', `접안렌즈 시야 ${opts().eye.toFixed(1)}°`]);
-    if (!z) L.push(['mw', '은하수'], ['zen', '천정, 머리 바로 위']);
-    const q = Math.min(3, devicePixelRatio || 1);
-    $('legend').replaceChildren(...L.map(([t, n]) => { const li = document.createElement('li'), c = document.createElement('canvas'); c.width = c.height = 22 * q; Sky.icon(Sky.canvasPen(c.getContext('2d'), 22 * q / 5, S.red ? 'red' : 'black'), t); li.append(c, n); return li; }),
-      ...['M과 숫자는 메시에 번호, 숫자만 있으면 NGC 번호', ...(z ? [] : ['지도 안 15°~75°는 고도, 아래 숫자는 정북 0° 기준 방위각'])].map(t => { const li = document.createElement('li'); li.className = 'w'; li.textContent = t; return li; }));
+    const kinds = S.show.dso || S.zoom?.kind === 'obj' ? Object.entries(Sky.KIND).filter(([t]) => hits.list.some(d => d.sym === t)) : [], rings = S.zoom && S.zoom.kind !== 'fig' ? [['ring', S.finder === 'telrad' ? '텔라드 원' : `파인더 시야 ${S.finder}°`], ['eye', `접안렌즈 시야 ${opts().eye.toFixed(1)}°`]] : [];
+    const key = JSON.stringify([S.show, kinds, rings, S.red]); if (key === drawn) return; drawn = key;
+    const q = Math.min(3, devicePixelRatio || 1), icon = t => { const c = document.createElement('canvas'); c.width = c.height = 22 * q; Sky.icon(Sky.canvasPen(c.getContext('2d'), 22 * q / 5, S.red ? 'red' : 'black'), t); return c; }, was = document.activeElement?.dataset?.k;
+    $('legend').replaceChildren(...LAYERS.map(([k, n]) => { const li = document.createElement('li'), l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!S.show[k]; i.dataset.k = k; i.onchange = () => { S.show = { ...S.show, [k]: i.checked ? 1 : 0 }; change(); }; l.append(i, icon(k === 'dso' ? 'oc' : k), n); li.append(l); return li; }),
+      ...[...kinds, ...rings].map(([t, n]) => { const li = document.createElement('li'); li.className = 's'; li.append(icon(t), n); return li; }), ...(kinds.length ? [Object.assign(document.createElement('li'), { className: 'w', textContent: 'M과 숫자는 메시에 번호, 숫자만 있으면 NGC 번호' })] : []));
+    if (was) $('legend').querySelector(`[data-k=${was}]`)?.focus();
   }
   const setTime = ms => { const L = local(new Date(ms)); S.date = `${L.y}-${p2(L.mo)}-${p2(L.d)}`; S.time = L.hm; };
   // 휴대폰은 지금 시각을 따라간다. 해가 떠 있으면 그날 21시를 보여 준다
@@ -294,7 +296,7 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
   $('red').onclick = () => { S.red = !S.red; change(); };
   for (const b of ['white', 'black']) $(b).onclick = () => { S.bg = b; change(); };
   $('mpaper').onclick = () => { S.mode = 'paper'; S.zoom = null; S.v = S.v[0] === '*' ? S.v : S.v === 'T' || S.v === 'Z' ? S.v : view(S.az)[0]; change(); };
-  $('mmap').onclick = () => { S.mode = 'map'; if (S.v[0] === '*') aimFig(S.v.slice(1)); else change(); };
+  $('mmap').onclick = () => { S.mode = 'map'; if (S.at) { live = false; setTime(base() + S.at * S.step * 6e4); S.at = 0; } if (S.v[0] === '*') aimFig(S.v.slice(1)); else change(); };
   $('prevp').onclick = () => turnPage(-1); $('nextp').onclick = () => turnPage(1);
   // 전체 화면: 지원하지 않는 기기(아이폰)에서는 창을 가득 채운다
   const full = on => { root.classList.toggle('full', on); root.classList.remove('zoomed'); if (on) document.documentElement.requestFullscreen?.().catch(() => { }); else if (document.fullscreenElement) document.exitFullscreen(); ui(); queue(); };
@@ -325,7 +327,7 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
     S.date = today(); S.v = view(S.az)[0]; $('setbox').open = !NARROW.matches;  ui();
     try {
       const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); };
-      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=13'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
+      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=16'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
       Sky.load(a, b, d); ready = true;
       $('addfig').append(new Option('고르기', ''), ...Object.keys(Sky.data.figs).map(id => new Option(Sky.data.ids[id], id)).sort((x, y) => x.text.localeCompare(y.text, 'ko'))); follow();
     } catch (e) { console.error(e); $('err').textContent = '별 자료를 읽지 못했습니다. 새로 고쳐 주세요.'; }

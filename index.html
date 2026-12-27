@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#190d0e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=16">
 </head><body>
 <header><h1>천록 성도</h1></header>
 <main>
@@ -43,7 +43,7 @@
       <div class="two"><label>망원경 구경(mm)<input id="scopeMm" type="number" inputmode="numeric" min="30" max="1000"></label><label>망원경 초점거리(mm)<input id="focal" type="number" inputmode="numeric" min="100" max="9000"></label>
       <label>접안렌즈(mm)<input id="ep" type="number" inputmode="decimal" min="2" max="60" step="0.1"></label><label>접안렌즈 시야(°)<input id="afov" type="number" inputmode="numeric" min="30" max="120"></label>
       <label>파인더<select id="finder"><option value="5">시야 5°</option><option value="6">시야 6°</option><option value="7">시야 7°</option><option value="8">시야 8°</option><option value="telrad">텔라드</option></select></label><label>보이는 모양<select id="flip"><option value="">눈으로 본 그대로</option><option value="hv">상하좌우 반전</option><option value="h">좌우 반전</option></select></label></div>
-      <label class="chk"><input type="checkbox" id="grid">고도·방위 격자</label>
+      <label class="chk"><input type="checkbox" id="grid">인쇄물에 고도·방위 격자</label>
       <button type="button" id="red" aria-pressed="false">적색 화면</button>
       <label class="chk"><input type="checkbox" id="bayer">별 기호(α, β)</label>
     </details>
@@ -59,6 +59,6 @@
 <p id="err" role="alert"></p>
 <div id="sheets" aria-hidden="true"></div>
 <script src="astronomy.browser.min.js"></script>
-<script src="sky.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="sky.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body></html>
