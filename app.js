@@ -3,10 +3,10 @@
   // 이름, 위도, 경도, 보틀 등급(어림값)
   const PLACES = [['인천', 37.4563, 126.7052, 8], ['인천 송도', 37.389, 126.643, 8], ['인천 영종도', 37.49, 126.52, 7], ['인천 강화도', 37.747, 126.488, 5], ['인천 영흥도', 37.26, 126.47, 5], ['서울', 37.5665, 126.978, 9], ['대전', 36.3504, 127.3845, 8], ['대구', 35.8714, 128.6014, 8], ['광주', 35.1595, 126.8526, 8], ['부산', 35.1796, 129.0756, 8], ['강릉', 37.7519, 128.8761, 6], ['제주', 33.4996, 126.5312, 7], ['보현산천문대', 36.1648, 128.9767, 4], ['소백산천문대', 36.9344, 128.4575, 4]];
   const BORTLE = ['', '1: 완전히 어두운 곳', '2: 매우 어두운 산간', '3: 시골', '4: 시골과 교외 사이', '5: 교외', '6: 밝은 교외', '7: 도시 외곽', '8: 도시', '9: 도심'];
-  const DIR8 = Sky.DIRS.slice(2), p2 = n => String(n).padStart(2, '0');
-  const S = { lat: 37.4563, lon: 126.7052, place: '인천', date: '', time: '21:00', step: 60, count: 3, at: 0, az: 180, alt: null, mag: false, zoom: null, level: 'fig', bortle: 8, umi: 0, lim: 'auto', scopeMm: 100, focal: 1000, ep: 25, afov: 50, finder: '6', flip: '', grid: true, bayer: false, bg: 'white', pages: ['T', 'Z', 'N', 'E', 'S', 'W'], figs: [], red: false, masks: {}, mode: 'paper', v: 'S', custom: false };
-  const SKIP = ['date', 'at', 'umi', 'zoom', 'v'];
-  let alt0 = 35, wx = null, wxKey = '', ready = false, busy = false, edit = false, cur = null, P = null, hits = null, raf = 0, deep = 0, fonts = null;
+  const ORDER = ['E', 'W', 'S', 'N', 'SE', 'SW', 'NE', 'NW'], DIR8 = Sky.DIRS.slice(2), p2 = n => String(n).padStart(2, '0');
+  const S = { lat: 37.4563, lon: 126.7052, place: '인천', date: '', time: '21:00', step: 60, count: 3, at: 0, az: 180, mag: false, zoom: null, level: 'fig', bortle: 8, umi: 0, lim: 'auto', scopeMm: 100, focal: 1000, ep: 25, afov: 50, finder: '6', flip: '', grid: true, bayer: false, bg: 'white', pages: ['T', 'Z', 'N', 'E', 'S', 'W'], figs: [], red: false, masks: {}, mode: 'paper', v: 'S', custom: false };
+  const NARROW = matchMedia('(max-width:760px)'), SKIP = ['mode', 'bg', 'date', 'at', 'umi', 'zoom', 'v'];
+  let live = false, day = false, wx = null, wxKey = '', ready = false, busy = false, cur = null, P = null, hits = null, raf = 0, deep = 0, fonts = null;
 
   const root = document.documentElement, paperOn = () => S.mode === 'paper' && !S.zoom;
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
@@ -32,43 +32,51 @@
   // ---- 그리기 ----
   function geo(st, w, h) {
     const box = [0, 0, w, h], z = S.zoom, o = opts();
-    if (!z) { const fov = w > 120 ? 95 : 72, s = Sky.fovScale(w, fov); alt0 = Math.max(20, Math.min(46, 2 * Math.atan(h / 4 / s) / D - 7)); const f = Sky.hvec(S.az, S.alt ?? alt0); return { f, u: [0, 0, 1], cx: w / 2, cy: h / 2, s, box, fov: fov * Math.max(1, h / w) }; }
+    if (!z) { const fov = w > 120 ? 95 : 72, s = Sky.fovScale(w, fov); const alt = Math.max(20, Math.min(46, 2 * Math.atan(h / 4 / s) / D - 7)); const f = Sky.hvec(S.az, alt); return { f, u: [0, 0, 1], cx: w / 2, cy: h / 2, s, box, fov: fov * Math.max(1, h / w) }; }
     const f = Sky.rot(st.M, z.c), side = Math.min(w, h), fov = S.level === 'fig' ? z.fov : S.level === 'finder' ? (S.finder === 'telrad' ? 9 : +S.finder * 1.5) : Math.max(.6, o.eye * 1.35);
     return { f, u: Sky.zenithUp(f), cx: w / 2, cy: h / 2, s: Sky.fovScale(side, fov), box, fov: fov * Math.max(w, h) / side, flip: S.flip, rings: z.kind === 'fig' ? [] : [{ v: f }] };
   }
   const needDeep = () => { if (!deep) { deep = 1; fetch('deep.bin').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => { Sky.loadDeep(b); queue(); }).catch(() => { deep = 0; }); } };
   function draw() {
     raf = 0; if (!ready) return;
-    cur = base(); if (cur === null) return;
+    cur = base(); if (cur === null) return; caption(); strip();
     const cv = $('cv'), dpr = Math.min(3, devicePixelRatio || 1), o = opts(), theme = S.red ? 'red' : paperOn() ? S.bg : 'black';
     const pap = paperOn(), full = root.classList.contains('full'), sg = $('stage'); cv.classList.toggle('paper', pap);
     if (pap) {
       const fit = full ? Math.min(sg.clientWidth, sg.clientHeight * 210 / 297) * (root.classList.contains('zoomed') ? 2.4 : 1) : sg.clientWidth;
       cv.style.width = fit + 'px'; cv.style.height = fit * 297 / 210 + 'px'; cv.width = Math.min(2480, fit * dpr); cv.height = Math.round(cv.width * 297 / 210);
       const J = jobs(), i = where(J), v = cview(); if (v[0][0] === '*') needDeep();
-      Sky.sheet(Sky.canvasPen(cv.getContext('2d'), cv.width / 210, theme), offs().map(moment), S.at, v, { ...o, grades: grades() }, S.step, i + 1, i < 0 ? 0 : J.length); P = null; $('status').textContent = '';
+      hits = Sky.sheet(Sky.canvasPen(cv.getContext('2d'), cv.width / 210, theme), offs().map(moment), S.at, v, { ...o, grades: grades() }, S.step, i + 1, i < 0 ? 0 : J.length); P = null; $('status').textContent = '';
       cv.setAttribute('aria-label', `${v[1]} 성도 용지`); return;
     }
     cv.style.width = '100%'; const wpx = cv.clientWidth;
-    const hpx = full ? sg.clientHeight : Math.round(Math.min(wpx * 1.12, innerHeight * .74, 800)), k = wpx < 600 ? 4.6 : 4.3, st = moment(S.at * S.step), see = Sky.seeing(st, o);
+    const hpx = full ? sg.clientHeight : Math.round(Math.min(wpx * 1.16, innerHeight * .74, 800)), k = wpx < 600 ? 5.5 : 5, st = moment(S.at * S.step), see = Sky.seeing(st, o);
     cv.style.height = hpx + 'px'; cv.width = wpx * dpr; cv.height = hpx * dpr;
     P = Sky.projector(geo(st, wpx / k, hpx / k)); P.k = k;
     if (P.fov < 55) needDeep();
-    hits = Sky.map(Sky.canvasPen(cv.getContext('2d'), k * dpr, theme), st, P, edit ? { ...o, grid: true } : o, see); hits.st = st;
+    hits = Sky.map(Sky.canvasPen(cv.getContext('2d'), k * dpr, theme), st, P, { ...o, screen: true, focus: S.zoom?.id }, see); hits.st = st;
     const z = S.zoom, d = decl(), a = z ? Sky.altaz(P.f) : null, up = st.moon.v[2] > 0;
-    $('status').textContent = edit ? '건물이나 산의 윗선을 따라 손가락으로 끄세요. 아래로 끌면 지워집니다.'
-      : z ? (a.alt < 0 ? `${z.n}: 지금은 지평선 아래` : `${z.n}: ${Sky.fromN(a.az)} (나침반 ${norm(a.az - d)}°), 고도 ${Sky.sgn(a.alt)}${Sky.blocked(o, P.f) ? ', 가려짐' : ''}`)
-      : st.sunAlt > -6 ? '아직 밝아서 별을 보기 어렵습니다.' : `맨눈으로 약 ${see.zenith.toFixed(1)}등급까지 보임${o.nelm ? ' (오늘 측정)' : ' (추정)'}${up && st.moon.f > .1 ? `, 달빛 있음` : ''}. 별은 ${Sky.drift(st, P.f)}.`;
+    $('status').textContent = z ? (a.alt < 0 ? `${z.n}: 지금은 지평선 아래` : `${z.n}: ${Sky.fromN(a.az)} (나침반 ${norm(a.az - d)}°), 고도 ${Sky.sgn(a.alt)}${Sky.blocked(o, P.f) ? ', 가려짐' : ''}`)
+      : st.sunAlt > -6 ? '아직 밝아서 별을 보기 어렵습니다.' : NARROW.matches ? `${live && day ? '지금은 낮이라 오늘 21시 하늘입니다. ' : ''}별은 ${Sky.drift(st, P.f)}. 주먹 10°, 한 뼘 약 25°` : `맨눈으로 약 ${see.zenith.toFixed(1)}등급까지 보임${o.nelm ? ' (오늘 측정)' : ' (추정)'}${up && st.moon.f > .1 ? `, 달빛 있음` : ''}. 별은 ${Sky.drift(st, P.f)}. 팔을 뻗으면 주먹 10°, 한 뼘 약 25°입니다.`;
     cv.setAttribute('aria-label', `${local(st.date).hm} ${z ? z.n : Sky.fromN(S.az)} 하늘 지도`);
     listing(st, o, see);
   }
+  // 맨 위 한 줄: 시각, 위치, 날짜
+  function caption() {
+    const L = local(new Date(cur + S.at * S.step * 6e4));
+    $('capt').textContent = L.hm; $('capp').textContent = S.place || `${S.lat.toFixed(3)}, ${S.lon.toFixed(3)}`; $('capd').textContent = `${L.mo}월 ${L.d}일 (${L.w})`;
+    $('now').hidden = live && !S.at;
+  }
+  const setTime = ms => { const L = local(new Date(ms)); S.date = `${L.y}-${p2(L.mo)}-${p2(L.d)}`; S.time = L.hm; };
+  // 휴대폰은 지금 시각을 따라간다. 해가 떠 있으면 그날 21시를 보여 준다
+  function follow() { setTime(Date.now()); day = Sky.moment(new Date(), S.lat, S.lon).sunAlt > -6; if (day) S.time = '21:00'; live = true; S.at = 0; change(); }
   const queue = () => { if (!raf) raf = requestAnimationFrame(draw); };
   // 지금 보고 있는 장과 인쇄 목록에서의 자리
   const cview = () => S.v[0] === '*' ? [S.v, Sky.data.ids[S.v.slice(1)], null] : S.v === 'A' ? view(S.az) : Sky.DIRS.find(d => d[0] === S.v);
   const where = J => J.findIndex(([k, v]) => v[0] === cview()[0] && (v[0] === 'T' || v[0][0] === '*' || k === S.at));
   const grades = () => offs().map(m => { const g = rate(cur + m * 6e4); return g ? `${g.dark ? g.g : '밝음'} 구름${g.cloud}%` : ''; });
-  function turnPage(d) { const J = jobs(); if (!J.length) return; const i = where(J), [k, v] = J[i < 0 ? 0 : (i + d + J.length) % J.length]; S.v = v[0]; if (v[0] !== 'T' && v[0][0] !== '*') S.at = k; if (v[2] !== null) { S.az = v[2]; S.alt = null; } change(); }
-  const look = v => { S.v = v[0]; if (v[2] !== null) { S.az = v[2]; S.alt = null; } change(); };
+  function turnPage(d) { const J = jobs(); if (!J.length) return; const i = where(J), [k, v] = J[i < 0 ? 0 : (i + d + J.length) % J.length]; S.v = v[0]; if (v[0] !== 'T' && v[0][0] !== '*') S.at = k; if (v[2] !== null) { S.az = v[2]; } change(); }
+  const look = v => { S.v = v[0]; if (v[2] !== null) { S.az = v[2]; } change(); };
   const view = az => DIR8.find(d => d[2] === az) || ['A', az + '° 방향', az];
 
   // ---- 관측 예보 (Open-Meteo). 구름이 가장 중요하고 나머지는 감점한다 ----
@@ -109,7 +117,7 @@
     for (const x of H) { run = x[1].g === top ? [...run, x] : []; if (run.length > best.length) best = run; }
     const hm = t => local(new Date(t)).hm, a = best[0], z = best[best.length - 1], cl = Math.round(best.reduce((q, x) => q + x[1].cloud, 0) / best.length), why = [...new Set(best.flatMap(x => x[1].why))].filter(t => !t.startsWith('구름')), jet = Math.max(...best.map(x => x[1].jet || 0));
     say(top === '나쁨' ? `밤새 관측이 어렵습니다. 구름 ${cl}%${why.length ? ', ' + why.join(', ') : ''}` : `${best.length > 1 ? `${hm(a[0])}~${hm(z[0])}` : hm(a[0])} 관측 ${top}. 구름 ${cl}%${why.length ? ', ' + why.join(', ') : ''}${jet >= 180 ? ', 고배율은 흔들림 큼' : ''}`);
-    fill($('fcbars'), H.map(([t, r]) => { const l = hm(t), b = btn('', l.slice(0, 2) === S.time.slice(0, 2), () => { S.time = l.slice(0, 2) + ':00'; S.at = 0; change(); }), i = document.createElement('i'), n = document.createElement('span'); i.style.height = Math.max(2, r.s * .38) + 'px'; n.textContent = l.slice(0, 2); b.append(i, n); if (r.g === '좋음') b.className = 'g'; b.setAttribute('aria-label', `${l} ${r.g}, 구름 ${r.cloud}%`); return b; }));
+    fill($('fcbars'), H.map(([t, r]) => { const l = hm(t), b = btn('', l.slice(0, 2) === S.time.slice(0, 2), () => { live = false; setTime(t); S.at = 0; change(); }), i = document.createElement('i'), n = document.createElement('span'); i.style.height = Math.max(2, r.s * .38) + 'px'; n.textContent = l.slice(0, 2); b.append(i, n); if (r.g === '좋음') b.className = 'g'; b.setAttribute('aria-label', `${l} ${r.g}, 구름 ${r.cloud}%`); return b; }));
   }
 
   // 지금 이쪽에서 볼 것: 쉬운 것부터 다섯 개
@@ -143,6 +151,8 @@
   const aimFig = id => { const f = Sky.data.figs[id]; if (!f) return; S.zoom = { kind: 'fig', id, n: Sky.data.ids[id], c: f.c, fov: f.fov }; S.level = 'fig'; change(); };
 
   // ---- 화면 요소 ----
+  // 휴대폰에서는 보기 전환을 그림 아래로 내리고 설정을 접어 둔다
+  function place() { const m = NARROW.matches; if (m) $('listbox').before($('modes')); else $('chart').prepend($('modes')); $('setbox').open = !m; }
   const btn = (t, on, fn, off) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (on !== null) b.setAttribute('aria-pressed', on); b.disabled = !!off; b.onclick = fn; return b; };
   const fill = (el, list) => { const i = [...el.children].indexOf(document.activeElement); el.replaceChildren(...list); if (i >= 0) el.children[i]?.focus(); };
   function ui() {
@@ -156,13 +166,12 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
     $('count').replaceChildren(...Array.from({ length: 11 }, (_, i) => new Option(hm(i * S.step) + (i ? ` (${Sky.offText(i * S.step)})` : ''), i))); $('count').value = S.count; S.at = Math.min(S.at, +S.count);
     fill($('times'), offs().map((m, i) => { const b = btn(hm(m), i === S.at, () => { S.at = i; change(); }), g = ready && b0 !== null && rate(b0 + m * 6e4); if (g) { const e = document.createElement('small'); e.textContent = g.dark ? g.g : '밝음'; b.append(e); } return b; })); forecast();
     const pap = paperOn(), D8 = DIR8.some(v => v[2] === S.az), names = { T: '시간표', Z: '전천' };
-    fill($('dirs'), [...(pap ? Sky.DIRS : DIR8).map(v => btn(names[v[0]] || v[1], pap ? S.v === v[0] : v[2] === S.az, () => look(v))), ...(D8 ? [] : [btn(S.az + '°', pap ? S.v === 'A' : true, () => look(view(S.az)))]), ...(pap && ready ? S.figs.map(id => btn(Sky.data.ids[id], S.v === '*' + id, () => { S.v = '*' + id; change(); })) : [])]);
+    fill($('dirs'), [...(pap && !NARROW.matches ? Sky.DIRS : [...ORDER.map(k => DIR8.find(v => v[0] === k)), ...(pap ? Sky.DIRS.slice(0, 2) : [])]).map(v => btn(names[v[0]] || v[1], pap ? S.v === v[0] : v[2] === S.az, () => look(v))), ...(D8 ? [] : [btn(S.az + '°', pap ? S.v === 'A' : true, () => look(view(S.az)))]), ...(pap && ready ? S.figs.map(id => btn(Sky.data.ids[id], S.v === '*' + id, () => { S.v = '*' + id; change(); })) : [])]);
     $('dirs').classList.toggle('map', !pap); $('dirs').hidden = !!S.zoom; $('zoombox').hidden = !S.zoom; $('listbox').hidden = pap; $('pager').classList.toggle('m', !pap);
     for (const e of ['prevp', 'nextp', 'pageno']) $(e).hidden = !pap;
     $('mpaper').setAttribute('aria-pressed', pap); $('mmap').setAttribute('aria-pressed', !pap); root.classList.toggle('pap', pap); $('big').setAttribute('aria-pressed', root.classList.contains('zoomed'));
-    if (S.zoom) fill($('levels'), [['fig', '별자리'], ['finder', '파인더'], ['eye', '망원경']].map(([k, t]) => btn(t, S.level === k, () => { S.level = k; change(); })));
-    const has = !!S.masks[maskKey()];
-    fill($('tools'), pap ? [] : S.zoom ? [btn('돌아가기', null, () => { S.zoom = null; change(); })] : edit ? [...(has ? [btn('모두 지우기', null, () => { delete S.masks[maskKey()]; change(); })] : []), btn('완료', true, () => { edit = false; change(); })] : [btn('가린 곳 그리기', null, () => { edit = true; change(); })]);
+    if (S.zoom) fill($('levels'), [btn('돌아가기', null, () => { S.zoom = null; change(); }), ...[['fig', '별자리'], ['finder', '파인더'], ['eye', '망원경']].map(([k, t]) => btn(t, S.level === k, () => { S.level = k; change(); }))]);
+    $('nomask').hidden = !S.masks[maskKey()]; $('times').hidden = NARROW.matches && !pap && !!$('fcbars').children.length;
     const tog = k => () => { S.pages = S.pages.includes(k) ? S.pages.filter(x => x !== k) : [...S.pages, k]; change(); };
     fill($('pages'), [...Sky.DIRS.map(v => btn(names[v[0]] || v[1], S.pages.includes(v[0]), tog(v[0]))), ...(D8 ? [] : [btn(S.az + '°', S.pages.includes('A'), tog('A'))])]);
     if (ready) fill($('figs'), S.figs.map(id => btn(Sky.data.ids[id] + ' 빼기', null, () => { S.figs = S.figs.filter(x => x !== id); if (S.v === '*' + id) S.v = 'T'; change(); })));
@@ -173,27 +182,38 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
   }
   function change() { $('err').textContent = ''; ui(); queue(); if (ready) weather(); try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(S).filter(([k]) => !SKIP.includes(k))))); } catch { } }
 
-  // ---- 지도 조작: 끌면 방향 이동, 별자리나 천체를 누르면 확대, 가림 모드에서는 윗선을 그린다 ----
-  let drag = null;
-  const at = e => { const r = $('cv').getBoundingClientRect(); return [(e.clientX - r.left) / P.k, (e.clientY - r.top) / P.k]; };
-  function paint(e) {
-    const q = Sky.altaz(P.inv(...at(e))), M = S.masks[maskKey()] ||= Array(72).fill(0), h = q.alt < 2 ? 0 : Math.min(85, Math.round(q.alt)), i = Math.round(q.az / 5) % 72, last = drag.i ?? i, d = (i - last + 108) % 72 - 36, n = Math.abs(d);
-    for (let s = n ? 1 : 0; s <= n; s++) M[(last + Math.sign(d) * s + 72) % 72] = n ? Math.round(drag.h + (h - drag.h) * s / n) : h;
-    drag.i = i; drag.h = h; if (M.every(x => !x)) delete S.masks[maskKey()]; queue();
+  // ---- 지도 조작: 별자리를 누르면 확대한다. 끌어도 지도는 움직이지 않는다 ----
+  $('cv').onclick = e => {
+    if (!hits || !ready) return; const r = $('cv').getBoundingClientRect(), k = paperOn() ? r.width / 210 : P.k, x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k, H = hits;
+    if (!H.P.inside(x, y)) return;
+    if (S.zoom) { const near = H.list.map(d => [Math.hypot(d.x - x, d.y - y), d]).sort((a, b) => a[0] - b[0])[0]; if (near && near[0] < 5) return aim(near[1], H.st); }
+    const name = H.names.find(({ box: b }) => x > b[0] - 1.5 && x < b[2] + 1.5 && y > b[1] - 2 && y < b[3] + 2); if (name) return aimFig(name.id);
+    // 이름이 아니면 가장 가까운 별자리선, 그것도 없으면 그 자리가 속한 별자리
+    let id = null, best = 5; for (const [q, a, b] of H.segs) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y); if (d < best) { best = d; id = q; } }
+    const v = H.P.inv(x, y); if (v[2] < 0) return;
+    if (!id) { const s = Sky.unrot(H.M, v); id = Astronomy.Constellation((Math.atan2(s[1], s[0]) / D + 360) % 360 / 15, Math.asin(s[2]) / D).symbol; }
+    aimFig(id);
+  };
+
+  // ---- 가려진 지평선: 설정 안의 파노라마에서 윗선을 그린다 ----
+  const TOP = 70, GY = 20; let pen0 = null;
+  function strip() {
+    const c = $('hz'), w = c.clientWidth, h = c.clientHeight; if (!w) return; const q = Math.min(3, devicePixelRatio || 1), g = c.getContext('2d'), css = getComputedStyle(root), V = n => css.getPropertyValue(n), M = S.masks[maskKey()], H = h - GY, Y = a => H * (1 - a / TOP), X = a => a / 360 * w;
+    c.width = w * q; c.height = h * q; g.scale(q, q); g.font = '13px Sheet, sans-serif'; g.lineWidth = 1; g.strokeStyle = V('--line'); g.fillStyle = V('--soft');
+    for (const a of [30, 60]) { g.beginPath(); g.moveTo(0, Y(a)); g.lineTo(w, Y(a)); g.stroke(); g.fillText(a + '°', 4, Y(a) - 3); }
+    if (M) { g.beginPath(); g.moveTo(0, H); for (let i = 0; i <= 72; i++) g.lineTo(X(i * 5), Y(Math.min(TOP, M[i % 72]))); g.lineTo(w, H); g.fill(); }
+    g.beginPath(); g.moveTo(0, H); g.lineTo(w, H); g.stroke(); g.fillStyle = V('--ink');
+    for (let a = 0; a <= 360; a += 45) { const t = Sky.compass(a), m = g.measureText(t).width; g.fillText(t, Math.max(0, Math.min(w - m, X(a) - m / 2)), h - 4); }
   }
-  $('cv').onpointerdown = e => { if (paperOn()) { drag = { x: e.clientX, y: e.clientY, pg: true }; return; } if (!P) return; drag = { x: e.clientX, y: e.clientY, az: S.az, alt: S.alt ?? alt0, moved: false }; try { $('cv').setPointerCapture(e.pointerId); } catch { } if (edit) paint(e); };
-  $('cv').onpointermove = e => {
-    if (!drag || drag.pg) return; if (edit) return paint(e);
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 9) return; drag.moved = true;
-    if (S.zoom) return;
-    S.v = 'A'; S.az = norm(drag.az - dx / P.k / P.deg / Math.cos(drag.alt * D)); S.alt = Math.max(20, Math.min(70, drag.alt + dy / P.k / P.deg)); queue();
-  };
-  $('cv').onpointerup = e => {
-    const g = drag; drag = null; if (!g) return; if (g.pg) { const dx = e.clientX - g.x; if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(e.clientY - g.y) && !root.classList.contains('zoomed')) turnPage(dx < 0 ? 1 : -1); return; } if (g.moved || edit) { if (g.moved) S.v = view(S.az)[0]; return change(); }
-    const [x, y] = at(e), near = hits.list.map(d => [Math.hypot(d.x - x, d.y - y), d]).sort((a, b) => a[0] - b[0])[0]; if (near && near[0] < 5) return aim(near[1], hits.st);
-    const c = hits.names.find(({ box: b }) => x > b[0] - 2 && x < b[2] + 2 && y > b[1] - 2.5 && y < b[3] + 2.5); if (c) aimFig(c.id);
-  };
-  $('cv').onpointercancel = () => { const g = drag; drag = null; if (g && !g.pg) change(); };
+  function ink(e) {
+    const c = $('hz'), r = c.getBoundingClientRect(), H = r.height - GY, i = Math.max(0, Math.min(72, Math.round((e.clientX - r.left) / r.width * 72))), a = Math.min(TOP, Math.round((1 - (e.clientY - r.top) / H) * TOP)), h = a < 3 ? 0 : a, M = S.masks[maskKey()] ||= Array(72).fill(0), l = pen0.i ?? i, n = Math.abs(i - l);
+    for (let s = n ? 1 : 0; s <= n; s++) M[(l + Math.sign(i - l) * s) % 72] = n ? Math.round(pen0.h + (h - pen0.h) * s / n) : h;
+    pen0 = { i, h }; if (M.every(x => !x)) delete S.masks[maskKey()]; queue();
+  }
+  $('hz').onpointerdown = e => { pen0 = {}; try { $('hz').setPointerCapture(e.pointerId); } catch { } ink(e); };
+  $('hz').onpointermove = e => { if (pen0) ink(e); };
+  $('hz').onpointerup = $('hz').onpointercancel = () => { if (pen0) { pen0 = null; change(); } };
+  $('nomask').onclick = () => { delete S.masks[maskKey()]; change(); };
   $('cv').onkeydown = e => { const d = { ArrowLeft: -15, ArrowRight: 15 }[e.key]; if (!d || S.zoom) return; e.preventDefault(); if (paperOn()) turnPage(Math.sign(d)); else look(view(norm(S.az + d))); };
 
   // ---- 인쇄 ----
@@ -240,13 +260,14 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
     [S.lat, S.lon] = c.map(x => +x.toFixed(5)); S.place = ''; moved(); change(); if (two) $('lat').value = S.lat, $('lon').value = S.lon;
   };
   $('gps').onclick = () => { if (!navigator.geolocation) { $('err').textContent = '이 기기에서는 위치를 읽을 수 없습니다.'; return; } $('gps').textContent = '찾는 중'; navigator.geolocation.getCurrentPosition(p => { $('gps').textContent = '현재 위치'; S.lat = +p.coords.latitude.toFixed(4); S.lon = +p.coords.longitude.toFixed(4); S.place = ''; moved(); change(); }, () => { $('gps').textContent = '현재 위치'; $('err').textContent = '위치를 읽지 못했습니다. 위치 권한을 허용하거나 좌표를 직접 넣어 주세요.'; }, { enableHighAccuracy: true, timeout: 15000 }); };
-  for (const k of ['date', 'time']) $(k).onchange = e => { S[k] = e.target.value; change(); };
+  for (const k of ['date', 'time']) $(k).onchange = e => { live = false; S[k] = e.target.value; change(); };
+  $('now').onclick = follow; const tick = () => { if (live && ready && !busy && !S.at && !document.hidden) follow(); }; setInterval(tick, 6e4); document.addEventListener('visibilitychange', tick);
   for (const k of ['bortle', 'umi', 'lim', 'finder', 'flip', 'step', 'count', 'scopeMm', 'focal', 'ep', 'afov']) $(k).onchange = e => { S[k] = ['lim', 'finder', 'flip'].includes(k) ? e.target.value : +e.target.value; change(); };
   for (const k of ['mag', 'grid', 'bayer']) $(k).onchange = e => { S[k] = e.target.checked; change(); };
   $('az').oninput = e => { const v = parseFloat(e.target.value); if (v >= 0 && v <= 360) { S.az = norm(v + (S.mag ? decl() : 0)); look(view(S.az)); } };
   $('red').onclick = () => { S.red = !S.red; change(); };
   for (const b of ['white', 'black']) $(b).onclick = () => { S.bg = b; change(); };
-  $('mpaper').onclick = () => { S.mode = 'paper'; S.zoom = null; edit = false; S.v = S.v[0] === '*' ? S.v : S.v === 'T' || S.v === 'Z' ? S.v : view(S.az)[0]; change(); };
+  $('mpaper').onclick = () => { S.mode = 'paper'; S.zoom = null; S.v = S.v[0] === '*' ? S.v : S.v === 'T' || S.v === 'Z' ? S.v : view(S.az)[0]; change(); };
   $('mmap').onclick = () => { S.mode = 'map'; if (S.v[0] === '*') aimFig(S.v.slice(1)); else change(); };
   $('prevp').onclick = () => turnPage(-1); $('nextp').onclick = () => turnPage(1);
   // 전체 화면: 지원하지 않는 기기(아이폰)에서는 창을 가득 채운다
@@ -271,16 +292,16 @@ $('preset').value = S.place ? PLACES.findIndex(p => p[0] === S.place) : -1;
     };
     const t = setTimeout(() => done(n > 0), 4000); addEventListener(type, f);
   };
-  const ro = new ResizeObserver(queue); ro.observe($('stage'));
+  const ro = new ResizeObserver(queue); ro.observe($('stage')); ro.observe($('hz'));
 
   (async () => {
     try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); for (const k in o) if (k in S) S[k] = o[k]; } catch { }
-    S.date = today(); S.v = view(S.az)[0]; ui();
+    S.date = today(); S.v = view(S.az)[0]; S.mode = NARROW.matches ? 'map' : 'paper'; place(); NARROW.addEventListener('change', () => { place(); change(); }); ui();
     try {
       const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); };
-      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=7'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
+      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=10'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
       Sky.load(a, b, d); ready = true;
-      $('addfig').append(new Option('고르기', ''), ...Object.keys(Sky.data.figs).map(id => new Option(Sky.data.ids[id], id)).sort((x, y) => x.text.localeCompare(y.text, 'ko'))); change();
+      $('addfig').append(new Option('고르기', ''), ...Object.keys(Sky.data.figs).map(id => new Option(Sky.data.ids[id], id)).sort((x, y) => x.text.localeCompare(y.text, 'ko'))); if (NARROW.matches) follow(); else change();
     } catch (e) { console.error(e); $('err').textContent = '별 자료를 읽지 못했습니다. 새로 고쳐 주세요.'; }
   })();
 }
