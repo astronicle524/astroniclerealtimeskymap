@@ -188,6 +188,21 @@ const Sky = (() => {
   const mark = (pen, sym, x, y, r, f) => sym === 'moon' ? moonMark(pen, x, y, r * 1.1, f, 0) : sym === 'planet' ? planetMark(pen, x, y, r) : symbol(pen, sym, x, y, r);
   const fit = (pen, n, size, w) => { if (pen.measure(n, size, 1) <= w) return n; n = n.split(' (')[0]; const q = n.match(/^(M\d+|(?:NGC|IC|Cr|Mel) \d+) /); return pen.measure(n, size, 1) <= w || !q ? n : q[1]; };
 
+  // 바라보는 곳의 별이 1시간 동안 움직이는 각도와 방향을 실제로 계산한다
+  function drift(st, f, all) {
+    const north = st.lat >= 0, spin = `${north ? '북극성' : '천구의 남극'}을 중심으로 1시간에 15° ${north ? '시계 반대' : '시계'} 방향으로 돕니다`;
+    const a = altaz(f), dAz = Math.abs((a.az - (north ? 0 : 180) + 540) % 360 - 180);
+    if (all || (dAz < 23 && Math.abs(st.lat) > 10)) return spin;
+    const M1 = A.Rotation_EQJ_HOR(A.MakeTime(new Date(st.date.getTime() + 36e5)), new A.Observer(st.lat, st.lon, 0)).rot, g = rot(M1, unrot(st.M, f)), b = altaz(g);
+    const d = Math.round(Math.acos(Math.min(1, dot(f, g))) / D), x = ((b.az - a.az + 540) % 360 - 180) * Math.cos(a.alt * D), y = b.alt - a.alt, h = Math.abs(x) > d * .3 ? (x > 0 ? '오른쪽' : '왼쪽') : '', v = Math.abs(y) > d * .3 ? (y > 0 ? '위' : '아래') : '';
+    return `1시간에 약 ${d}° ${h && v ? h + ' ' + v : h || v}로 움직입니다`.replace('쪽로', '쪽으로');
+  }
+  const HAND = [[1, '새끼손가락 1°'], [5, '세 손가락 5°'], [10, '주먹 10°'], [25, '한 뼘 약 25°']];
+  // 지도와 같은 축척의 손 어림자. 오른쪽 끝을 맞춘다
+  function handScale(pen, deg, right, y) {
+    let x = right;
+    for (const [d, t] of HAND.filter(h => h[0] * deg <= 43).reverse()) { const w = pen.measure(t, 2.7), l = d * deg, W = Math.max(w, l); x -= W; pen.text(t, x, y, { size: 2.7 }); pen.line([[x, y + 1.5], [x + l, y + 1.5]], { c: 1, w: .5 }); for (const e of [x, x + l]) pen.line([[e, y + .8], [e, y + 2.2]], { c: 1, w: .25 }); x -= 3; }
+  }
   // 밤 전체를 한 장에 담은 시간표
   function timetable(pen, sts, o, step, page, pages) {
     const st = sts[0], sees = sts.map(s => seeing(s, o)), hm = s => local(s.date, o.tz).hm;
@@ -221,7 +236,7 @@ const Sky = (() => {
       d.pos.forEach((p, i) => { if (p.alt < 10) return pen.text('–', tx(i), y + 4.8, { size: 3, c: .5 }); pen.text(fromN(p.az), tx(i), y + 3.4, { size: 2.9, bold: 1 }); pen.text(p.alt < skyline(o, p.az) ? '가림' : '고도 ' + sgn(p.alt), tx(i), y + 6.6, { size: 2.8 }); });
       y += 7.6; pen.line([[10, y], [200, y]], { c: .3, w: .1 });
     }
-    footer(pen, magNote(st), page, pages);
+    footer(pen, magNote(st) + '  팔을 뻗으면 새끼손가락 1°, 주먹 10°, 한 뼘 약 25°입니다.', page, pages);
   }
 
   // 지도 한 칸을 그리고, 그 안에 있는 천체 목록과 별 위치를 돌려준다
@@ -417,7 +432,7 @@ const Sky = (() => {
 
     // 관측 목록
     pen.text(fig ? '이 지도 안의 천체' : all ? '이 시각에 보기 좋은 천체' : '이 방향에서 보기 좋은 천체', 10, 253, { size: 4, bold: 1 });
-    const N = 6, best = list.filter(d => d.alt >= 10 && (o.lim !== 'auto' || d.tool) && d.m < 10.5).sort((a, b) => ((b.sym === 'moon' || b.sym === 'planet') - (a.sym === 'moon' || a.sym === 'planet')) || a.m - b.m).slice(0, N * 2);
+    const N = 5, best = list.filter(d => d.alt >= 10 && (o.lim !== 'auto' || d.tool) && d.m < 10.5).sort((a, b) => ((b.sym === 'moon' || b.sym === 'planet') - (a.sym === 'moon' || a.sym === 'planet')) || a.m - b.m).slice(0, N * 2);
     const cols = [0, 41, 66.5, 83, 92.5], heads = ['천체', '별자리', '보는 도구', '방위각', '고도'];
     [10, 107.5].forEach((x0, c) => {
       heads.forEach((h, i) => pen.text(h, x0 + cols[i], 257.4, { size: 2.5, c: .65, align: i > 1 ? 'right' : 'left' }));
@@ -425,12 +440,14 @@ const Sky = (() => {
       best.slice(c * N, c * N + N).forEach((d, i) => {
         const y = 262.4 + i * 4.5;
         mark(pen, d.sym, x0 + 1.4, y - 1, 1.1, st.moon.f);
-        [fit(pen, d.n, 3, 38), short(d.con), d.tool || '어려움', fromN(d.az), sgn(d.alt)].forEach((t, j) => pen.text(t, x0 + (j ? cols[j] : 4), y, { size: j === 1 ? 2.7 : 3, bold: !j || j === 3, align: j > 1 ? 'right' : 'left' }));
+        [fit(pen, d.n, 3, 35.5), short(d.con), d.tool || '어려움', fromN(d.az), sgn(d.alt)].forEach((t, j) => pen.text(t, x0 + (j ? cols[j] : 4), y, { size: j === 1 ? 2.7 : 3, bold: !j || j === 3, align: j > 1 ? 'right' : 'left' }));
         pen.line([[x0, y + 1.3], [x0 + 92.5, y + 1.3]], { c: .25, w: .1 });
       });
     });
     if (!best.length) pen.text('고도 10° 위에 표시할 천체가 없습니다.', 10, 263, { size: 3 });
-    footer(pen, fig ? `실선 원: ${o.finder === 'telrad' ? '텔라드 4°·2°·0.5°' : '파인더 ' + o.finder + '°'}, 점선 원: 접안렌즈 ${o.eye.toFixed(1)}°. 위쪽이 머리 꼭대기 방향입니다.${flipText ? ' ' + flipText + ' 그림입니다.' : ''}` : all ? '머리 위로 들고 용지의 북을 실제 북쪽에 맞춥니다. 올려다본 모양이라 동서가 지도와 반대입니다.' : magNote(st), page, pages);
+    pen.text((fig ? '이 별자리는 ' : all ? '하늘 전체가 ' : '이쪽 별은 ') + drift(st, fig ? geo.f : all ? [0, 0, 1] : hvec(view[2], 40), all), 10, 285.4, { size: 3.1, bold: 1 });
+    handScale(pen, geo.s * D, 200, 284.9);
+    footer(pen, fig ? `실선 원: ${o.finder === 'telrad' ? '텔라드 4°·2°·0.5°' : '파인더 ' + o.finder + '°'}, 점선 원: 접안렌즈 ${o.eye.toFixed(1)}°. 위쪽이 머리 꼭대기 방향입니다.${flipText ? ' ' + flipText + ' 그림입니다.' : ''}` : all ? '머리 위로 들고 용지의 북을 실제 북쪽에 맞춥니다. 올려다본 모양이라 동서가 지도와 반대입니다.' : magNote(st) + '  손 어림은 팔을 뻗었을 때 기준이며 사람마다 다릅니다.', page, pages);
   }
 
   // 화면용 펜
@@ -481,5 +498,5 @@ const Sky = (() => {
       unclip() { doc.restoreGraphicsState(); }
     };
   }
-  return { skyline, blocked, declination, DIRS, load, loadDeep, seeing, map, projector, paperGeo, fovScale, zenithUp, hvec, unrot, fromN, sgn, mag, compass, KIND, consIn, short, gain, dot, moment, night, sheet, canvasPen, pdfPen, local, offText, altaz, rot, vec, get data() { return data; } };
+  return { drift, skyline, blocked, declination, DIRS, load, loadDeep, seeing, map, projector, paperGeo, fovScale, zenithUp, hvec, unrot, fromN, sgn, mag, compass, KIND, consIn, short, gain, dot, moment, night, sheet, canvasPen, pdfPen, local, offText, altaz, rot, vec, get data() { return data; } };
 })();
