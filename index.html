@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>오늘의 밤하늘 성도</title>
+<meta name="description" content="위도, 경도, 날짜, 시각을 넣으면 그 순간의 하늘을 방향별 A4 성도로 그려 PDF로 저장하는 도구. 하늘 전체와 8방위 지도를 고르고 +1h, +2h처럼 시간 간격을 두어 여러 장을 한 번에 뽑는다. 각 장 아래에 시간표와 관측 목록이 있고, 방향은 정북에서 동·서로 돌린 각도로 적는다. 흰 바탕과 검은 바탕을 고른다. 어두운 적갈색 화면에 흰 성도 용지가 놓인 모양. 별자리판, 플라니스피어, star chart, sky map.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Sheet;src:url(sheet-r.ttf);font-weight:400}
+@font-face{font-family:Sheet;src:url(sheet-b.ttf);font-weight:700}
+:root,:root[data-theme]{color-scheme:dark;--bg:#190d0e;--field:#2c1819;--line:#5d3b3a;--ink:#f8ebe6;--soft:#cda9a2;--hot:#ff6a52}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Sheet,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.1;margin:0}
+h2{font-size:17px;margin:0 0 10px}
+p{margin:0}
+.wrap{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+header{padding-block:26px 20px}
+.top{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;margin-top:18px}
+.top>*{grid-column:span 2}
+label.f{display:block;font-size:14px;color:var(--soft)}
+input:not([type=checkbox]),select{display:block;width:100%;height:46px;margin-top:4px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink);font:16px Sheet,sans-serif}
+input[aria-invalid=true]{border-color:var(--hot);outline:1px solid var(--hot)}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--ink);font:16px Sheet,sans-serif;cursor:pointer}
+button:hover{border-color:var(--soft)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#err{color:var(--hot);min-height:0;margin-top:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:32px;align-items:start;padding-bottom:48px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.pick{display:grid;gap:8px;margin-bottom:14px}
+.paper{overflow:auto;background:#0b0506;border-radius:4px}
+canvas{display:block;width:100%;aspect-ratio:210/297}
+.big canvas{width:210%}
+.night{display:flex;flex-wrap:wrap;gap:4px 22px;margin:12px 0 0;padding:0;list-style:none;color:var(--soft);font-size:15px}
+.night b{color:var(--ink)}
+aside{display:grid;gap:26px}
+.chk{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:8px}
+.chk label{display:flex;align-items:center;gap:10px;min-height:44px}
+.chk input{width:20px;height:20px;accent-color:var(--hot);flex:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.save{position:sticky;bottom:0;background:var(--bg);padding-block:12px}
+#pdf{width:100%;min-height:54px;background:var(--hot);border-color:var(--hot);color:#230806;font-weight:700;font-size:18px}
+#pdf:disabled{opacity:.55;cursor:default}
+.note{font-size:14px;color:var(--soft);margin-top:8px}
+footer{border-top:1px solid var(--line);padding-block:20px 40px;font-size:14px;color:var(--soft)}
+footer p{max-width:80ch}
+@media(max-width:1000px){.top>*{grid-column:span 4}}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}aside{max-width:none}}
+@media(max-width:560px){.top>*{grid-column:span 6}.row button{padding:0 11px}}
+#print{width:100%;margin-top:8px}[hidden]{display:none!important}
+#sheets{display:none}
+@page{size:A4;margin:0}
+@media print{html,body{background:#fff}body>*{display:none!important}body>#sheets{display:block!important}#sheets img{display:block;width:210mm;height:296.9mm;break-after:page}#sheets img:last-child{break-after:auto}}
+</style><link rel="icon" href="icon.svg" type="image/svg+xml"></head><body>
+<header class="wrap">
+  <h1>오늘의 밤하늘 성도</h1>
+  <form class="top" id="form">
+    <label class="f">장소<select id="preset"></select></label>
+    <label class="f">위도 (남위는 −)<input id="lat" inputmode="text" autocomplete="off"></label>
+    <label class="f">경도 (서경은 −)<input id="lon" inputmode="text" autocomplete="off"></label>
+    <label class="f">날짜<input id="date" type="date"></label>
+    <label class="f">시각<input id="time" type="time"></label>
+    <label class="f">시간대<select id="tz"></select></label>
+  </form>
+  <p id="err" role="alert"></p>
+</header>
+<main class="wrap">
+  <section aria-label="성도 미리보기">
+    <div class="pick"><div class="row" id="times" role="group" aria-label="볼 시각"></div><div class="row" id="views" role="group" aria-label="볼 방향"></div></div>
+    <div class="paper" id="paper"><canvas id="cv" role="img" aria-label="성도"></canvas></div>
+    <ul class="night" id="night"></ul>
+    <div class="row" style="margin-top:12px"><button type="button" id="zoom" aria-pressed="false">크게 보기</button><button type="button" id="red" aria-pressed="false">야간 적색 화면</button><button type="button" id="now">지금 시각으로</button></div>
+  </section>
+  <aside>
+    <section><h2>시간 흐름</h2><div class="two">
+      <label class="f">간격<select id="step"><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option><option value="180">3시간</option></select></label>
+      <label class="f">기준 시각 뒤로<select id="count"></select></label></div></section>
+    <section><h2>뽑을 방향</h2><div class="row" id="dirs" role="group" aria-label="뽑을 방향"></div>
+      <div class="row" style="margin-top:6px"><button type="button" data-set="T,Z,N,E,S,W">시간표, 전천, 4방향</button><button type="button" data-set="T,Z,N,NE,E,SE,S,SW,W,NW">8방향 모두</button></div></section>
+    <section><h2>인쇄 바탕</h2><div class="row" role="group" aria-label="인쇄 바탕"><button type="button" id="white">흰 바탕</button><button type="button" id="black">검은 바탕</button></div></section>
+    <section><h2>표시 항목</h2><div class="two">
+      <label class="f">별 밝기 한계<select id="lim"><option value="4.5">4.5등급 (도심)</option><option value="5.5">5.5등급 (교외)</option><option value="6.5">6.5등급 (어두운 곳)</option></select></label>
+      <label class="f">성운·성단·은하<select id="dso"><option value="none">표시 안 함</option><option value="messier">메시에</option><option value="ngc">메시에와 NGC 등</option></select></label></div>
+      <div class="chk" id="chk"></div>
+      <label class="f" style="margin-top:8px">용지에 적을 장소 이름<input id="place" maxlength="24" autocomplete="off"></label></section>
+    <div class="save"><button type="button" id="pdf" disabled>자료 읽는 중</button><button type="button" id="print" hidden>바로 인쇄</button><p class="note" id="msg" role="status">A4, 배율 100%로 인쇄합니다.</p></div>
+  </aside>
+</main>
+<div id="sheets" aria-hidden="true"></div>
+<footer class="wrap"><p>별 위치는 히파르코스 목록 기반 6.5등급까지 8,874개이며 세차와 장동을 반영합니다. 대기 굴절과 별의 고유운동은 뺐습니다. 지평선 부근에서는 실제 고도가 약 0.5° 높게 보입니다. 별, 별자리선, 은하수, 천체 자료: d3-celestial (BSD 3-Clause, Olaf Frohn). 해, 달, 행성 계산: Astronomy Engine (MIT, Don Cross). PDF: jsPDF (MIT). 글꼴: IBM Plex Sans KR과 Noto Sans를 줄여 만든 파일 (SIL OFL 1.1). <a href="LICENSES.txt" style="color:inherit">라이선스 전문</a></p></footer>
+<script src="astronomy.browser.min.js"></script>
+<script src="sky.js"></script>
+<script src="app.js"></script>
+</body></html>
