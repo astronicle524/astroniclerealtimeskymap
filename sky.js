@@ -259,13 +259,18 @@ const Sky = (() => {
   function map(pen, st, P, o, see) {
     const { all, cx, cy, R, box } = P, starR = m => Math.max(.13, (all ? .15 : .18) * Math.pow(1.35, 6 - m));
     const show = o.show || null, on = k => !show || show[k]; // 화면 지도는 항목별로 켜고 끈다. 인쇄에는 모두 나온다
+    // 화면에서는 장애물 뒤도 지우지 않고 흐린 점선으로 남긴다. 인쇄에서는 뺀다
+    const soft = !!(show && o.mask), gone = v => soft ? v[2] <= 0 : blocked(o, v), behind = v => soft && v[2] > 0 && blocked(o, v);
+    const veil = s => ({ ...s, c: s.c * .75, dash: [.7, .8] });
+    // 하늘의 선 하나를 그린다. 장애물 윗선에서 실선과 점선으로 나눈다
+    const curve = (vs, s, lim = -.4) => {
+      let run = [], b = false; const end = () => { if (run.length > 1) pen.line(run, b ? veil(s) : s); };
+      for (const v of vs) { if (dot(P.f, v) > lim && v[2] > -.12) { const q = P.p(v), n = behind(v); run.push(q); if (run.length > 1 && n !== b) { end(); run = [q]; } b = n; } else { end(); run = []; } } end();
+    };
     // 지도
     pen.clip(all ? { c: [cx, cy, R] } : { r: box });
     pen.rect(cx - 400, cy - 400, 800, 800, { fill: 0 });
-    if (show && show.mw) for (const ring of data.mw[0]) { // 은하수는 윤곽선만
-      let run = []; const end = () => { if (run.length > 1) pen.line(run, { c: .32, w: .18 }); run = []; };
-      for (const v of [...ring, ring[0]]) { const q = rot(st.M, v); if (dot(P.f, q) > -.2 && q[2] > -.12) run.push(P.p(q)); else end(); } end();
-    }
+    if (show && show.mw) for (const ring of data.mw[0]) curve([...ring, ring[0]].map(v => rot(st.M, v)), { c: .32, w: .18 }, -.2); // 은하수는 윤곽선만
     if (o.mw && !show) {
       const pole = [1, -1].map(s => rot(st.M, vec(192.8595, 27.1283).map(q => q * s))).sort((a, b) => dot(P.f, b) - dot(P.f, a))[0], g = P.p(pole);
       data.mw.forEach((rings, i) => {
@@ -276,7 +281,6 @@ const Sky = (() => {
         pen.poly(R2, { fill: i ? .15 : .08 });
       });
     }
-    const curve = (vs, s) => { let run = []; for (const v of vs) { if (dot(P.f, v) > -.4 && v[2] > -.12) run.push(P.p(v)); else { if (run.length > 1) pen.line(run, s); run = []; } } if (run.length > 1) pen.line(run, s); };
     const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
     if (o.grid) {
       const g = { c: .32, w: .1 };
@@ -291,13 +295,13 @@ const Sky = (() => {
     const segs = []; // 눌린 별자리를 찾을 때 쓴다
     if (o.lines) for (const l of data.lines) {
       const v = l.p.map(q => rot(st.M, q));
-      for (let i = 1; i < v.length; i++) if (v[i][2] > -.05 || v[i - 1][2] > -.05) if (dot(P.f, v[i]) > -.5 && dot(P.f, v[i - 1]) > -.5) { const a = P.p(v[i - 1]), b = P.p(v[i]); segs.push([l.id, a, b]); if (on('line')) pen.line([a, b], { c: .55, w: .22 }); }
+      for (let i = 1; i < v.length; i++) if (v[i][2] > -.05 || v[i - 1][2] > -.05) if (dot(P.f, v[i]) > -.5 && dot(P.f, v[i - 1]) > -.5) { const a = P.p(v[i - 1]), b = P.p(v[i]); segs.push([l.id, a, b]); if (on('line')) { const ls = { c: .55, w: .22 }; if (soft) curve(range(0, 1, 24).map(t => unit(v[i].map((q, j) => v[i - 1][j] * (1 - t) + q * t))), ls, -.5); else pen.line([a, b], ls); } }
     }
 
     // 라벨 자리 관리
     const names = [], taken = [], hit = b => taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
-    const fa = altaz(P.f), hor = !all && fa.alt < 62 && fa.alt - P.fov * .75 < (o.mask ? Math.max(...o.mask) : 0), straight = P.fx === 1 && P.fy === 1;
-    const horizon = hor ? range(fa.az - 78, fa.az + 78, 312).map(a => P.p(hvec(a, skyline(o, a)))) : null;
+    const fa = altaz(P.f), hor = !all && fa.alt < 62 && fa.alt - P.fov * .75 < (o.mask && !soft ? Math.max(...o.mask) : 0), straight = P.fx === 1 && P.fy === 1;
+    const horizon = hor ? range(fa.az - 78, fa.az + 78, 312).map(a => P.p(hvec(a, soft ? 0 : skyline(o, a)))) : null;
     const groundY = x => { for (let i = 1; i < horizon.length; i++) if (horizon[i][0] >= x) { const [a, b] = [horizon[i - 1], horizon[i]]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return horizon[horizon.length - 1][1]; };
     const okBox = b => [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].every(([x, y]) => P.inside(x, y, .8) && (!hor || !straight || y < groundY(x) - .6));
     const label = (s, x, y, gap, t) => {
@@ -314,12 +318,12 @@ const Sky = (() => {
     const size = (mg, hi) => all || wide ? starR(mg) : Math.min(3, .16 * Math.pow(1.36, Math.max(6.5, hi) - mg) * (P.fov < 25 ? .85 : 1));
     const cosR = Math.cos(Math.min(179, P.fov * (all ? .52 : 1.05)) * D);
     const put = (v, mg, s) => {
-      if (v[2] < 0 || dot(P.f, v) < cosR || blocked(o, v)) return;
+      if (v[2] < 0 || dot(P.f, v) < cosR || gone(v)) return;
       const [x, y] = P.p(v); if (!P.inside(x, y, -2)) return;
       const nk = auto ? see.lim(v) : wide ? o.lim : 6.5, cap = o.cut || Math.min(dens, auto ? nk + tool : wide ? o.lim : 12);
-      if (mg > cap) { if (mg > 4.6 || !s || !on('hid') || o.cut) return; seen.push([x, y, .42, s, 2]); return; }
+      if (mg > cap) { if (mg > 4.6 || !s || !on('hid') || o.cut) return; seen.push([x, y, .42, s, 2, behind(v)]); return; }
       if (show && !(mg > nk ? show.hid || !o.even : show.star)) return;
-      seen.push([x, y, size(mg, top), s, mg > nk ? 1 : 0]);
+      seen.push([x, y, size(mg, top), s, mg > nk ? 1 : 0, behind(v)]);
     };
     for (const s of data.stars) { if (s.m > dens) break; put(rot(st.M, s.v), s.m, s); }
     if (!wide && data.deep) {
@@ -327,11 +331,12 @@ const Sky = (() => {
       for (let i = 0; i < d.n && d.m[i] <= hi; i++) { const a = d.v[i * 3], q = d.v[i * 3 + 1], z = d.v[i * 3 + 2]; if (a * c[0] + q * c[1] + z * c[2] > cosR) put(rot(st.M, [a, q, z]), d.m[i] / 20, null); }
     }
     if (o.even) { // 크기는 모두 같게 하고, 화면에서 가장 밝은 셋만 조금 크게
-      const top3 = seen.filter(q => q[4] === 0 && q[3] && P.inside(q[0], q[1], 1) && (!hor || !straight || q[1] < groundY(q[0]))).sort((a, b) => a[3].m - b[3].m).slice(0, 3);
+      const top3 = seen.filter(q => q[4] === 0 && !q[5] && q[3] && P.inside(q[0], q[1], 1) && (!hor || !straight || q[1] < groundY(q[0]))).sort((a, b) => a[3].m - b[3].m).slice(0, 3);
       for (const q of seen) q[2] = top3.includes(q) ? .78 : q[4] ? .24 : .42;
     }
     for (let i = seen.length; i--;) {
-      const [x, y, r, s, k] = seen[i];
+      const [x, y, r, s, k, b] = seen[i];
+      if (b) { if (k) pen.circle(x, y, r, { fill: .28 }); else { pen.circle(x, y, Math.max(.55, r), { fill: 0, stroke: .6, w: .16, dash: [.3, .28] }); if (s && s.m < 3.6) taken.push([x - r, y - r, x + r, y + r]); } continue; }
       if (o.even && k) { pen.circle(x, y, r, { fill: .5 }); continue; }
       if (k === 2) { pen.circle(x, y, r, { fill: 0, stroke: .75, w: .15 }); continue; }
       if (s && s.m < 4.6) pen.circle(x, y, r + .22, { fill: 0 });
@@ -340,36 +345,36 @@ const Sky = (() => {
 
     // 태양계 천체
     const list = [], add = (n, con, m, v, sym, tool, x, y) => list.push({ n, con, m, ...altaz(v), sym, tool, v, x, y });
-    const solar = [];
-    if (on('moon') && !blocked(o, st.moon.v) && dot(P.f, st.moon.v) > -.3) {
+    const solar = [], ghost = (x, y, r) => pen.circle(x, y, r, { fill: 0, stroke: .6, w: .25, dash: [.5, .45] });
+    if (on('moon') && !gone(st.moon.v) && dot(P.f, st.moon.v) > -.3) {
       const [x, y] = P.p(st.moon.v);
       if (P.inside(x, y, 1)) {
         const n = [0, 1, 2].map(i => st.moon.v[i] + .02 * (st.sun[i] - st.moon.v[i] * dot(st.sun, st.moon.v))), l = Math.hypot(...n), q = P.p(n.map(c => c / l));
         const ang = Math.atan2(q[1] - y, q[0] - x);
-        solar.push([x, y, 2.6, '달', () => moonMark(pen, x, y, 2.6, st.moon.f, ang)]);
+        const b = behind(st.moon.v); solar.push([x, y, 2.6, '달', () => b ? ghost(x, y, 2.6) : moonMark(pen, x, y, 2.6, st.moon.f, ang), b]);
         add('달 (밝은 면 ' + Math.round(st.moon.f * 100) + '%)', st.moon.con, st.moon.m, st.moon.v, 'moon', '맨눈', x, y);
       }
     }
     if (on('planet')) for (const p of st.planets) {
-      if (blocked(o, p.v) || dot(P.f, p.v) < -.3) continue; const [x, y] = P.p(p.v); if (!P.inside(x, y, 1)) continue;
-      const r = p.m > 5 ? 1 : 1.45; solar.push([x, y, r, p.n, () => planetMark(pen, x, y, r)]);
+      if (gone(p.v) || dot(P.f, p.v) < -.3) continue; const [x, y] = P.p(p.v); if (!P.inside(x, y, 1)) continue;
+      const r = p.m > 5 ? 1 : 1.45; const b = behind(p.v); solar.push([x, y, r, p.n, () => b ? ghost(x, y, r) : planetMark(pen, x, y, r), b]);
       add(p.n, p.con, p.m, p.v, 'planet', see.need(p.m, '', 0, p.v), x, y);
     }
     for (const s of solar) { taken.push([s[0] - s[2], s[1] - s[2], s[0] + s[2], s[1] + s[2]]); }
-    for (const s of solar) label(s[3], s[0], s[1], s[2] + .9, { size: 3.3, bold: 1 });
+    for (const s of solar) label(s[3], s[0], s[1], s[2] + .9, { size: 3.3, bold: 1, c: s[5] ? .5 : 1 });
 
     // 성운·성단·은하
     const marks = [];
     if (o.dso !== 'none' && on('dso')) for (const d of data.dso) {
       if (!d.messier && o.dso !== 'ngc') continue;
-      const v = rot(st.M, d.v); if (v[2] < .035 || dot(P.f, v) < -.3 || blocked(o, v)) continue;
+      const v = rot(st.M, d.v); if (v[2] < .035 || dot(P.f, v) < -.3 || gone(v)) continue;
       const need = see.need(d.m, d.t, d.core, v); if (auto && !need) continue;
       const [x, y] = P.p(v); if (!P.inside(x, y, 1.5)) continue;
       const r = all ? .85 : Math.min(wide ? 3.2 : 40, Math.max(1.15, d.dim / 120 * P.deg));
-      marks.push([x, y, r, d]); add(d.id + (d.n ? ' ' + d.n : ''), d.con, d.m, v, d.t, need, x, y);
+      marks.push([x, y, r, d, behind(v)]); add(d.id + (d.n ? ' ' + d.n : ''), d.con, d.m, v, d.t, need, x, y);
     }
     marks.sort((a, b) => a[3].m - b[3].m);
-    for (const [x, y, r, d] of marks) { if (r > 4) pen.circle(x, y, r, { stroke: .6, w: .25, dash: [.5, .7] }); else symbol(pen, d.t, x, y, r); const q = r > 4 ? .5 : r; taken.push([x - q, y - q, x + q, y + q]); }
+    for (const [x, y, r, d, b] of marks) { if (b) ghost(x, y, Math.min(r, 4)); else if (r > 4) pen.circle(x, y, r, { stroke: .6, w: .25, dash: [.5, .7] }); else symbol(pen, d.t, x, y, r); const q = r > 4 ? .5 : r; taken.push([x - q, y - q, x + q, y + q]); }
     for (const s of solar) s[4]();
 
     if (o.snames && on('sname')) for (const [x, y, r, s, k] of seen) if (s?.n && k !== 2 && s.m < (all ? 1.7 : 3.6)) label(s.n, x, y, r + .7, { size: all ? 2.5 : 2.8 });
@@ -385,12 +390,12 @@ const Sky = (() => {
           const cross = segs.some(g => [0, .25, .5, .75, 1].some(t => near(b[0] + (b[2] - b[0]) * t, y, g)[0] < h / 2 + .5)); if (cross) continue;
           const e = own[id].flatMap(g => [0, .5, 1].map(t => [b[0] + (b[2] - b[0]) * t, y]).map(([u, v]) => [...near(u, v, g), u, v])).sort((p, q) => p[0] - q[0])[0], cost = R * .4 + Math.abs(e[0] - 3); if (!best || cost < best.cost) best = { cost, x, y, b, e };
         }
-        if (!best) continue; const { x, y, b, e } = best; taken.push(b); texts.push([n, x - w / 2, y + h / 2, { size, c: .72 }]); names.push({ id, n, box: b });
+        if (!best) continue; const { x, y, b, e } = best; taken.push(b); texts.push([n, x - w / 2, y + h / 2, { size, c: behind(P.inv(x, y)) ? .45 : .72 }]); names.push({ id, n, box: b });
         const dx = e[1] - x, dy = e[2] - y, t = Math.min(1, 1 / Math.max(Math.abs(dx) / (w / 2 + .5), Math.abs(dy) / (h / 2 + .5), 1e-6)); if (t < .9) pen.line([[x + dx * t, y + dy * t], [e[1], e[2]]], { c: .5, w: .16, dash: [.4, .5] });
       }
     }
     if (o.cnames && !show) for (const c of data.cons) {
-      const v = rot(st.M, c.v); if (v[2] < .03 || dot(P.f, v) < -.2 || blocked(o, v)) continue;
+      const v = rot(st.M, c.v); if (v[2] < .03 || dot(P.f, v) < -.2 || gone(v)) continue;
       const [x, y] = P.p(v); if (P.inside(x, y) && label(c.n, x, y, 0, { size: all ? 2.7 : 3.5, bold: 1, c: .6, center: 1 })) names.push({ id: c.id, n: c.n, box: taken[taken.length - 1] });
     }
     for (const [x, y, r, d] of marks) if (!all || d.m < 6.6) label(d.id.replace('NGC ', ''), x, y, (r > 4 ? Math.min(r * .75, 9) : r) + .55, { size: all ? 2 : 2.4 });
@@ -419,6 +424,10 @@ const Sky = (() => {
         pen.line([[x, y], [x, y + 1.2 * P.fy]], { c: gc, w: .3 });
         pen.text(n, X, P.fy > 0 ? y + (main ? 5.4 : 4.2) : y - 1.8, { size: main ? 4.2 : 2.6, bold: main, align: 'center', c: gc });
       }
+    }
+    if (soft) {
+      let run = []; const end = () => { if (run.length > 1) pen.line(run, { c: 1, w: .75 }); run = []; }, H = range(0, 360, 720).map(a => [a, skyline(o, a)]);
+      H.forEach(([a, h], i) => { const v = hvec(a, h); if (dot(P.f, v) > -.4 && (h > 0 || H[i - 1]?.[1] > 0 || H[i + 1]?.[1] > 0)) run.push(P.p(v)); else end(); }); end();
     }
     pen.unclip();
     if (all) {

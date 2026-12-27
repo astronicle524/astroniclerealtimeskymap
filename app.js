@@ -233,12 +233,13 @@ $('preset').value = S.spot ? '@' + S.spot : S.place ? PLACES.findIndex(p => p[0]
   };
 
   // ---- 가려진 지평선: 설정 안의 파노라마에서 윗선을 그린다 ----
-  const TOP = 70, GY = 20; let pen0 = null;
+  const TOP = 50, GY = 22; let pen0 = null;
   function strip() {
     const c = $('hz'), w = c.clientWidth, h = c.clientHeight; if (!w) return; const q = Math.min(3, devicePixelRatio || 1), g = c.getContext('2d'), css = getComputedStyle(root), V = n => css.getPropertyValue(n), M = S.masks[maskKey()], H = h - GY, Y = a => H * (1 - a / TOP), X = a => a / 360 * w;
     c.width = w * q; c.height = h * q; g.scale(q, q); g.font = '13px Sheet, sans-serif'; g.lineWidth = 1; g.strokeStyle = V('--line'); g.fillStyle = V('--soft');
-    for (const a of [30, 60]) { g.beginPath(); g.moveTo(0, Y(a)); g.lineTo(w, Y(a)); g.stroke(); g.fillText(a + '°', 4, Y(a) - 3); }
-    if (M) { g.beginPath(); g.moveTo(0, H); for (let i = 0; i <= 72; i++) g.lineTo(X(i * 5), Y(Math.min(TOP, M[i % 72]))); g.lineTo(w, H); g.fill(); }
+    for (let a = 10; a < TOP; a += 10) { g.beginPath(); g.moveTo(0, Y(a)); g.lineTo(w, Y(a)); g.stroke(); }
+    if (M) { g.beginPath(); g.moveTo(0, H); for (let i = 0; i <= 72; i++) g.lineTo(X(i * 5), Y(Math.min(TOP, M[i % 72]))); g.lineTo(w, H); g.globalAlpha = .55; g.fill(); g.globalAlpha = 1; }
+    g.strokeStyle = V('--soft'); for (let a = 45; a < 360; a += 45) { g.globalAlpha = a % 90 ? .45 : .9; g.beginPath(); g.moveTo(X(a), 0); g.lineTo(X(a), H); g.stroke(); } g.globalAlpha = 1; g.fillStyle = V('--ink'); for (let a = 10; a <= TOP; a += 10) g.fillText(a + '°', 4, a === TOP ? 13 : Y(a) - 3);
     g.beginPath(); g.moveTo(0, H); g.lineTo(w, H); g.stroke(); g.fillStyle = V('--ink');
     for (let a = 0; a <= 360; a += 45) { const t = Sky.compass(a), m = g.measureText(t).width; g.fillText(t, Math.max(0, Math.min(w - m, X(a) - m / 2)), h - 4); }
   }
@@ -354,7 +355,7 @@ $('preset').value = S.spot ? '@' + S.spot : S.place ? PLACES.findIndex(p => p[0]
     spots(); S.date = today(); S.v = view(S.az)[0]; $('setbox').open = !NARROW.matches;  ui();
     try {
       const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); };
-      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=19'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
+      const [a, b, d] = await Promise.all([get('stars.json'), get('sky.json?v=20'), get('decl.json'), document.fonts.load('400 20px Sheet', '별α'), document.fonts.load('700 20px Sheet', '별')]);
       Sky.load(a, b, d); ready = true;
       $('addfig').append(new Option('고르기', ''), ...Object.keys(Sky.data.figs).map(id => new Option(Sky.data.ids[id], id)).sort((x, y) => x.text.localeCompare(y.text, 'ko'))); follow();
     } catch (e) { console.error(e); $('err').textContent = '별 자료를 읽지 못했습니다. 새로 고쳐 주세요.'; }

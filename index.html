@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#190d0e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head><body>
 <header><h1>천록 성도</h1></header>
 <main>
@@ -20,7 +20,7 @@
     </div>
     <div class="row" id="times" role="group" aria-label="시각"></div>
     <div id="note"><p id="status"></p><ul id="legend"></ul></div>
-    <section id="hide"><h2>시야가 가려지는 범위</h2><p class="note">건물이나 산의 윗선을 따라 그으면 그 아래 별을 뺍니다.</p><canvas id="hz" role="img" aria-label="방위별로 가려진 높이"></canvas><button type="button" id="nomask" hidden>모두 지우기</button>
+    <section id="hide"><h2>시야가 가려지는 범위</h2><p class="note">건물이나 산의 윗선을 따라 그으세요. 지도에는 굵은 선으로 나오고, 그 아래는 점선과 흐린 표시가 됩니다.</p><canvas id="hz" role="img" aria-label="방위별로 가려진 높이"></canvas><button type="button" id="nomask" hidden>모두 지우기</button>
       <form id="save1"><label>지금 위치와 가려진 범위를 저장할 이름<input id="spotname" maxlength="16" autocomplete="off" placeholder="예: 집 옥상"></label><button>저장</button></form><p class="note" id="spotmsg" role="status"></p><ul id="spots"></ul></section>
     <div id="modes" role="group" aria-label="보기 방식"><button type="button" id="mmap">천록 성도</button><button type="button" id="full">전체 화면</button><button type="button" id="mpaper">인쇄 형태</button></div>
   </section>
@@ -61,6 +61,6 @@
 <p id="err" role="alert"></p>
 <div id="sheets" aria-hidden="true"></div>
 <script src="astronomy.browser.min.js"></script>
-<script src="sky.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="sky.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body></html>
