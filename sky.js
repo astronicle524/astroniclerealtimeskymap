@@ -310,20 +310,20 @@ const Sky = (() => {
 
     // 별: 맨눈 한계(naked)보다 어두운 별은 도구로만 보이는 별로 구분한다
     const seen = [], wide = P.fov > 55, auto = o.lim === 'auto', tool = wide ? 0 : gain(P.fov > 9 ? o.finderMm : Math.max(o.scopeMm, o.finderMm));
-    const dens = P.fov > 55 ? 6.5 : P.fov > 35 ? 7.2 : P.fov > 22 ? 8 : P.fov > 13 ? 8.8 : 10, top = wide ? 6.5 : Math.min(8, dens);
+    const dens = o.cut ? o.cut : P.fov > 55 ? 6.5 : P.fov > 35 ? 7.2 : P.fov > 22 ? 8 : P.fov > 13 ? 8.8 : 10, top = wide ? 6.5 : Math.min(8, dens);
     const size = (mg, hi) => all || wide ? starR(mg) : Math.min(3, .16 * Math.pow(1.36, Math.max(6.5, hi) - mg) * (P.fov < 25 ? .85 : 1));
     const cosR = Math.cos(Math.min(179, P.fov * (all ? .52 : 1.05)) * D);
     const put = (v, mg, s) => {
       if (v[2] < 0 || dot(P.f, v) < cosR || blocked(o, v)) return;
       const [x, y] = P.p(v); if (!P.inside(x, y, -2)) return;
-      const nk = auto ? see.lim(v) : wide ? o.lim : 6.5, cap = Math.min(dens, auto ? nk + tool : wide ? o.lim : 12);
-      if (mg > cap) { if (mg > 4.6 || !s || !on('hid')) return; seen.push([x, y, .42, s, 2]); return; }
+      const nk = auto ? see.lim(v) : wide ? o.lim : 6.5, cap = o.cut || Math.min(dens, auto ? nk + tool : wide ? o.lim : 12);
+      if (mg > cap) { if (mg > 4.6 || !s || !on('hid') || o.cut) return; seen.push([x, y, .42, s, 2]); return; }
       if (show && !(mg > nk ? show.hid || !o.even : show.star)) return;
       seen.push([x, y, size(mg, top), s, mg > nk ? 1 : 0]);
     };
     for (const s of data.stars) { if (s.m > dens) break; put(rot(st.M, s.v), s.m, s); }
     if (!wide && data.deep) {
-      const c = unrot(st.M, P.f), d = data.deep, hi = Math.min(dens, auto ? see.zenith + tool + .1 : 12) * 20;
+      const c = unrot(st.M, P.f), d = data.deep, hi = (o.cut || Math.min(dens, auto ? see.zenith + tool + .1 : 12)) * 20;
       for (let i = 0; i < d.n && d.m[i] <= hi; i++) { const a = d.v[i * 3], q = d.v[i * 3 + 1], z = d.v[i * 3 + 2]; if (a * c[0] + q * c[1] + z * c[2] > cosR) put(rot(st.M, [a, q, z]), d.m[i] / 20, null); }
     }
     if (o.even) { // 크기는 모두 같게 하고, 화면에서 가장 밝은 셋만 조금 크게
@@ -426,7 +426,8 @@ const Sky = (() => {
       for (let a = 0; a < 360; a += 45) { const v = P.p(hvec(a, 0)), dx = (v[0] - cx) / R, dy = (v[1] - cy) / R, main = a % 90 === 0; pen.text(compass(a), cx + dx * (R + 4.2), cy + dy * (R + 4) + 1.6, { size: main ? 5 : 3.4, bold: main, align: 'center' }); }
     } else pen.poly([[[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]], { stroke: 1, w: .4 });
 
-    return { list, seen, wide, names, segs, P, M: st.M };
+    const reach = see.lim(P.f) + tool; // 오늘 이 도구로 볼 수 있는 한계와 실제로 그린 한계
+    return { list, seen, wide, names, segs, P, M: st.M, reach, cap: o.cut || Math.min(dens, auto ? reach : wide ? o.lim : 12) };
   }
 
   function sheet(pen, sts, at, view, o, step, page, pages) {
